@@ -1,5 +1,6 @@
 import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import { BearApi, isObject, uploadLimit } from "./api";
+import { invalidNameCharacter } from "./profiles";
 import { strings } from "./i18n";
 import { coverPath, imageCache, imageMime, type noteFields, rewriteImages } from "./notes";
 import type { Properties } from "./notes";
@@ -43,7 +44,7 @@ export async function preparePublication(
     );
     cache.set(attachment.path, { mtime, size, url: result.url });
     // Keep successful uploads for a retry if a later attachment or post fails.
-    await app.fileManager.processFrontMatter(file, (fm) => {
+    await app.fileManager.processFrontMatter(file, (fm: Properties) => {
       fm.bear_media_blog = api.subdomain;
       fm.bear_media = Object.fromEntries(cache);
     });
@@ -58,8 +59,8 @@ export async function preparePublication(
 }
 
 export function noteName(title: string) {
-  const clean = title
-    .replace(/[\\/:*?"<>|#[\]^\x00-\x1f]/g, " ")
+  const clean = Array.from(title, (character) => invalidNameCharacter(character) ? " " : character)
+    .join("")
     .trim()
     .replace(/^[. ]+|[. ]+$/g, "");
   return Array.from(clean).slice(0, 80).join("") || strings.untitledPost;

@@ -2,11 +2,18 @@ import { App, Modal, SuggestModal, TFile, TFolder } from "obsidian";
 import { strings } from "./i18n";
 import { action, row } from "./ui";
 
+export function* blogNotes(folder: TFolder | null): Generator<TFile> {
+  if (!folder) return;
+  for (const child of folder.children) {
+    if (child instanceof TFolder) yield* blogNotes(child);
+    else if (child instanceof TFile && child.extension === "md") yield child;
+  }
+}
+
 export function chooseFolder(app: App, select: (path: string) => void) {
   class FolderPicker extends SuggestModal<TFolder> {
     private folders = app.vault
-      .getAllLoadedFiles()
-      .filter((f): f is TFolder => f instanceof TFolder && !f.isRoot())
+      .getAllFolders()
       .sort((a, b) => a.path.localeCompare(b.path));
     getSuggestions(query: string) {
       return this.folders.filter((f) =>

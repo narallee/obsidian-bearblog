@@ -124,3 +124,10 @@ test("empty DELETE responses and Retry-After from the server", async () => {
       }),
   );
 });
+
+test("unexpected HTTP error bodies retain the status and the localized hint", async () => {
+  for (const text of ["null", "[]", '{"error":{}}', "<html>Unavailable</html>"]) {
+    const api = new BearApi("writer", "key", async () => ({ status: 403, headers: {}, text }));
+    await assert.rejects(api.getBlog(), /Bear Blog HTTP 403.*upgraded/i);
+  }
+});

@@ -14,6 +14,12 @@
   overflow-wrap: anywhere;
   margin-block: var(--size-2-2);
 }
+.bear-settings-row {
+  display: block;
+}
+.bear-settings-row .setting-item-control {
+  display: block;
+}
 .bear-settings {
   container-type: inline-size;
 }

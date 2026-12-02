@@ -6,12 +6,12 @@ export type BlogProfile = {
   root: string;
 };
 export const domainPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export function invalidNameCharacter(character: string) {
+  return character.charCodeAt(0) < 32 || '\\/:*?"<>|#[]^'.includes(character);
+}
+
 export function validFolder(name: string) {
-  return (
-    !!name &&
-    !/[\\/:*?"<>|#\[\]^\x00-\x1f]/.test(name) &&
-    !/^[. ]|[. ]$/.test(name)
-  );
+  return !!name && !Array.from(name).some(invalidNameCharacter) && !/^[. ]|[. ]$/.test(name);
 }
 
 export function validRoot(path: string) {

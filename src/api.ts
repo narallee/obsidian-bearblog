@@ -197,7 +197,8 @@ export class BearApi {
     if (result.status < 200 || result.status >= 300) {
       let detail: unknown;
       try {
-        detail = JSON.parse(result.text).error;
+        const body: unknown = JSON.parse(result.text);
+        if (isObject(body)) detail = body.error;
       } catch {
         /* A proxy can return HTML. */
       }
@@ -233,7 +234,7 @@ export class BearApi {
     const query = new URLSearchParams({ page: String(page) });
     if (status) query.set("status", status);
     if (isPage !== undefined) query.set("is_page", String(isPage));
-    const data = object(await this.request("GET", "post/?" + query));
+    const data = object(await this.request("GET", "post/?" + query.toString()));
     if (!Array.isArray(data.posts)) return invalid("posts");
     return {
       ...pagination(data),
@@ -266,7 +267,7 @@ export class BearApi {
   async listMedia(page = 1, type?: MediaType) {
     const query = new URLSearchParams({ page: String(page) });
     if (type) query.set("type", type);
-    const data = object(await this.request("GET", "media/?" + query));
+    const data = object(await this.request("GET", "media/?" + query.toString()));
     if (!Array.isArray(data.media)) return invalid("media");
     return { ...pagination(data), media: data.media.map(media) };
   }

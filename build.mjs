@@ -8,6 +8,7 @@ const notices = await Promise.all(
     return `/* ${name}\n${license}\n*/`;
   }),
 );
+const pluginLicense = await readFile(new URL("./LICENSE", import.meta.url), "utf8");
 const options = {
   entryPoints: ["src/main.ts"],
   outfile: "main.js",
@@ -16,7 +17,7 @@ const options = {
   format: "cjs",
   target: "es2020",
   external: ["obsidian"],
-  footer: { js: notices.join("\n") },
+  footer: { js: [`/* Bear Blog\n${pluginLicense}*/`, ...notices].join("\n") },
   logLevel: "info",
   minify: !process.argv.includes("--watch"),
 };

@@ -90,6 +90,9 @@ test("writing folders stay inside the vault and cannot overlap", () => {
   assert.ok(validRoot(root));
   assert.ok(!validRoot("../Blog"));
   assert.ok(!validRoot(".obsidian/Blog"));
+  for (const char of ['[', ']', '^', '#', String.fromCharCode(0), String.fromCharCode(31)])
+    assert.ok(!validRoot("Blog/Bad" + char + "name"));
+  assert.ok(validRoot("文章/旅行 🌱"));
   assert.ok(overlappingRoots("Writing", "writing/My Blog"));
   assert.ok(!containsPath("Blog", "Blogging/Note.md"));
 });

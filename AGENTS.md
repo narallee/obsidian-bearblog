@@ -6,4 +6,4 @@ Run `npm run check` before delivery.
 
 Develop on `develop`. Keep `main` for stable release code. Keep the development version at `0.1.0` until a release is requested.
 
-Run `npm run package` to build the installable folder and its ZIP under `dist/`. For a marketplace release, attach `main.js`, `manifest.json`, and `styles.css` from the folder alongside the ZIP.
+Run `npm run package` to build the installable folder and its ZIP under `dist/`. The ZIP is for local installation. The tag workflow builds, attests, and publishes only `main.js`, `manifest.json`, and `styles.css` to GitHub Releases.
