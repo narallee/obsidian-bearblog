@@ -1,4 +1,4 @@
-# Bear Blog
+# Bear Blog Publisher
 
 ## Development
 
@@ -10,7 +10,7 @@ Run `npm run check` before delivery. It runs TypeScript, the Obsidian ESLint rul
 
 Use English for identifiers, comments, tests, commit messages, and `README.md`. When documented steps change, update `README.zh-CN.md` as well. Keep the language links between the two editions.
 
-Use **Bear Blog** as the product name in every language. Keep plugin UI strings in `src/locales/` for English, Simplified Chinese, and Traditional Chinese. Follow Obsidian’s configured language and fall back to English. Keep Bear Blog API fields, Obsidian command IDs, and frontmatter keys identical across locales.
+Use **Bear Blog Publisher** for the plugin and **Bear Blog** for the blogging service in every language. Keep plugin UI strings in `src/locales/` for English, Simplified Chinese, and Traditional Chinese. Follow Obsidian’s configured language and fall back to English. Keep Bear Blog API fields, Obsidian command IDs, and frontmatter keys identical across locales.
 
 ## Releases
 

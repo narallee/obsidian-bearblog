@@ -17,7 +17,7 @@ const options = {
   format: "cjs",
   target: "es2020",
   external: ["obsidian"],
-  footer: { js: [`/* Bear Blog\n${pluginLicense}*/`, ...notices].join("\n") },
+  footer: { js: [`/* Bear Blog Publisher\n${pluginLicense}*/`, ...notices].join("\n") },
   logLevel: "info",
   minify: !process.argv.includes("--watch"),
 };

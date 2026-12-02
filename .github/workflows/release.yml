@@ -1,4 +1,4 @@
-name: Release Bear Blog
+name: Release Bear Blog Publisher
 
 on:
   push:
@@ -40,5 +40,5 @@ jobs:
             gh release upload "$TAG" main.js manifest.json styles.css --clobber
           else
             gh release create "$TAG" main.js manifest.json styles.css \
-              --verify-tag --title "Bear Blog $TAG" --generate-notes
+              --verify-tag --title "Bear Blog Publisher $TAG" --generate-notes
           fi

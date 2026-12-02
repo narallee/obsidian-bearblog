@@ -1,4 +1,4 @@
-# Bear Blog
+# Bear Blog Publisher
 
 [English](README.md) · 简体中文
 
@@ -6,7 +6,7 @@
 
 Bear Blog 仅向已升级的博客开放 API。登录后台并选择博客，在 **Settings → API** 生成密钥，复制 API 地址和密钥。[登录 Bear Blog](https://bearblog.dev/accounts/login/) · [官方 API 文档](https://docs.bearblog.dev/api/)
 
-在 Obsidian 中打开「设置 → Bear Blog」，填入地址和密钥，选择文章的存放目录，然后点击「连接博客」。第一个博客默认使用笔记库中的 `Blog` 文件夹。
+在 Obsidian 中打开「设置 → Bear Blog Publisher」，填入地址和密钥，选择文章的存放目录，然后点击「连接博客」。第一个博客默认使用笔记库中的 `Blog` 文件夹。
 
 ## 导入已有文章
 

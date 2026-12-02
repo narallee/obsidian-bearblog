@@ -1,4 +1,4 @@
-# Contributing to Bear Blog
+# Contributing to Bear Blog Publisher
 
 Open pull requests against `develop`. The `main` branch tracks the released plugin.
 
@@ -6,7 +6,7 @@ Open pull requests against `develop`. The `main` branch tracks the released plug
 
 Use Node.js 22.18 or later. From the repository root, run `npm ci` to install dependencies and `npm run dev` to rebuild the plugin as you edit.
 
-To try a change in Obsidian, run `npm run package` and copy the resulting `dist/bear-blog/` folder into a test vault’s `.obsidian/plugins/` directory. Enable **Bear Blog** in the community plugin settings. Use a test blog for changes that publish or delete posts.
+To try a change in Obsidian, run `npm run package` and copy the resulting `dist/bear-blog-publisher/` folder into a test vault’s `.obsidian/plugins/` directory. Enable **Bear Blog Publisher** in the community plugin settings. Use a test blog for changes that publish or delete posts.
 
 Before opening a pull request, run `npm run check` for type checking, linting, tests, and a production build. Describe how you tested the change. Keep plugin labels in `src/locales/` and update both README editions when the documented steps change.
 
