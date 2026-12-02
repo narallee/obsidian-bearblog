@@ -1,9 +1,19 @@
-Use English for source identifiers, comments, tests, commit messages, and the default README. Keep localized UI text in `src/locales/`. Keep the Simplified Chinese README in `README.zh-CN.md` and link both editions to each other.
+# Bear Blog
 
-Use Obsidian’s configured language for plugin-owned UI, and English for unsupported languages. Keep API fields, command IDs, and note metadata keys stable across languages.
+## Development
 
-Run `npm run check` before delivery.
+Work on `develop` and target it with pull requests. `main` tracks the released plugin. Keep the current version during routine development.
 
-Develop on `develop`. Keep `main` for stable release code. Keep the development version at `0.1.0` until a release is requested.
+Run `npm run check` before delivery. It runs TypeScript, the Obsidian ESLint rules, the tests, and the production build. For a local installation, run `npm run package`, which runs the same checks and writes the plugin folder and ZIP to `dist/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for test vault setup.
 
-Run `npm run package` to build the installable folder and its ZIP under `dist/`. The ZIP is for local installation. The tag workflow builds, attests, and publishes only `main.js`, `manifest.json`, and `styles.css` to GitHub Releases.
+## Language
+
+Use English for identifiers, comments, tests, commit messages, and `README.md`. When documented steps change, update `README.zh-CN.md` as well. Keep the language links between the two editions.
+
+Use **Bear Blog** as the product name in every language. Keep plugin UI strings in `src/locales/` for English, Simplified Chinese, and Traditional Chinese. Follow Obsidian’s configured language and fall back to English. Keep Bear Blog API fields, Obsidian command IDs, and frontmatter keys identical across locales.
+
+## Releases
+
+When a release is requested, prepare it on `develop`. For a new version, update `manifest.json` and the npm package version together, including the lockfile. Promote the tested commit to `main` and tag that commit with the exact version in `manifest.json`.
+
+Pushing the tag triggers the [release workflow](.github/workflows/release.yml). GitHub Actions builds the plugin, then attests and publishes `main.js`, `manifest.json`, and `styles.css`. Keep the ZIP for local installation.
