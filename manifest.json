@@ -1,0 +1,10 @@
+{
+  "id": "bear-blog-publisher",
+  "name": "Bear Blog",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.5",
+  "description": "Publish, update, and import posts through the Bear Blog API. Independently developed.",
+  "author": "narallee",
+  "authorUrl": "https://github.com/narallee",
+  "isDesktopOnly": false
+}

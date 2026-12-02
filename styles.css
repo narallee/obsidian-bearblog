@@ -1,0 +1,196 @@
+.bear-panel .bear-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-3);
+}
+.bear-panel .bear-item {
+  display: block;
+  text-align: start;
+  width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-block: var(--size-2-2);
+}
+.bear-settings {
+  container-type: inline-size;
+}
+.bear-connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--size-4-3);
+  padding-block: var(--size-4-3);
+}
+.bear-connection label {
+  display: grid;
+  gap: var(--size-2-2);
+  font-size: var(--font-ui-small);
+}
+.bear-connection input {
+  width: 100%;
+  min-width: 0;
+}
+@container (max-width: 440px) {
+  .bear-connection {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bear-connection label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+.view-actions .bear-article-action {
+  display: inline-flex;
+  gap: var(--size-2-2);
+  width: auto;
+  align-items: center;
+  white-space: nowrap;
+  font-size: var(--font-ui-small);
+}
+.view-actions .bear-article-action[aria-disabled="true"] {
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.bear-blog-location {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  align-items: center;
+  padding-block-end: var(--size-4-3);
+  margin-block-end: var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.bear-blog-location span {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.bear-blog-location button {
+  font-size: var(--font-ui-small);
+}
+.bear-folder-name {
+  grid-column: 1 / 3;
+}
+
+.bear-template-location {
+  margin-block-start: var(--size-4-4);
+}
+.bear-title-form {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-3);
+}
+.bear-title-form input {
+  flex: 1;
+  min-width: 0;
+}
+.bear-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--size-4-3);
+}
+.bear-versions pre {
+  max-height: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bear-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+  margin-block-start: var(--size-4-4);
+  padding-block-start: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+}
+.bear-confirm .modal-content > p {
+  margin-block: var(--size-4-3);
+  color: var(--text-muted);
+}
+.bear-delete-target {
+  display: grid;
+  gap: var(--size-2-1);
+  margin-block: var(--size-4-4) var(--size-4-3);
+  overflow-wrap: anywhere;
+}
+.bear-blog-host,
+.bear-post-option time {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.bear-picker-options,
+.bear-check,
+.bear-post-option {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+.bear-picker-options {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-block: var(--size-4-3) var(--size-4-1);
+}
+.bear-check,
+.bear-post-option {
+  min-height: 36px;
+  cursor: pointer;
+}
+.bear-post-list {
+  max-height: min(42vh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bear-post-option {
+  padding: var(--size-4-1) var(--size-4-2);
+  border-radius: var(--radius-s);
+}
+.bear-post-option:hover,
+.bear-post-option:focus-within {
+  background: var(--background-modifier-hover);
+}
+.bear-post-option span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.bear-post-option time {
+  white-space: nowrap;
+}
+.bear-picker input[type="checkbox"] {
+  flex-shrink: 0;
+  margin: 0;
+}
+.bear-import-feedback {
+  color: var(--text-error);
+  overflow-wrap: anywhere;
+}
+
+.bear-current-folder {
+  display: grid;
+  gap: var(--size-2-1);
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
+.bear-pick-folder {
+  justify-self: start;
+}
+@container (max-width: 440px) {
+  .bear-connection .bear-folder-name {
+    grid-column: 1;
+  }
+}
+
+.bear-picker input[type="checkbox"]:indeterminate {
+  background-color: var(--checkbox-color);
+  border-color: var(--checkbox-color);
+}
+.bear-picker input[type="checkbox"]:indeterminate::after {
+  content: "";
+  position: absolute;
+  inset: 42% 20%;
+  background-color: var(--checkbox-marker-color);
+  mask: none;
+}

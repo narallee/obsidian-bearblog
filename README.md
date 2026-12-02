@@ -1,0 +1,23 @@
+# Bear Blog
+
+English · [简体中文](README.zh-CN.md)
+
+## Connect your blog
+
+Bear Blog offers API access for upgraded blogs. Sign in, select the blog you want to connect, and open **Settings → API**. Generate a key, then copy the API URL and the key. [Sign in to Bear Blog](https://bearblog.dev/accounts/login/) · [API documentation](https://docs.bearblog.dev/api/)
+
+In Obsidian, open **Settings → Bear Blog** and enter the URL and key. Choose a folder for your posts and click **Connect blog**. The first blog uses `Blog` in your vault by default.
+
+## Import existing posts
+
+Right-click the blog folder and choose **Import from Bear Blog**. Select the published posts you want to import. To keep a local copy of images hosted on your blog, select **Download post images**. Click **Import selected** to save each post as a Markdown note.
+
+If you edit a post in the Bear Blog dashboard, import it again to compare the website version with your local note. Choose **Apply website version** to bring those edits into Obsidian.
+
+## Publish and update posts
+
+Open an existing note, or right-click the blog folder and choose **New post**. When the post is ready, click **Publish** at the top right of the note to publish it with its images.
+
+After publication, the note shows **Up to date**. Editing the title or body, or replacing a local image, changes the button to **Update**. Click it to publish your edits to the same post.
+
+To take a post down, right-click its note, choose **Delete from Bear Blog**, and confirm. The manuscript and its images stay in your vault.

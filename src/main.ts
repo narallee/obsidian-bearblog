@@ -1,0 +1,1060 @@
+import {
+  App,
+  type Editor,
+  debounce,
+  getLanguage,
+  MarkdownView,
+  type Menu,
+  Notice,
+  Plugin,
+  PluginSettingTab,
+  requestUrl,
+  SuggestModal,
+  type TAbstractFile,
+  TFile,
+  TFolder,
+} from "obsidian";
+import { BearApi, BearHttpError, isObject } from "./api";
+import type { PostSummary } from "./api";
+import { setLanguage, strings } from "./i18n";
+import {
+  apiEndpoint,
+  blogDomain,
+  loadConnections,
+  postTemplate,
+  containsPath,
+  validRoot,
+  overlappingRoots,
+} from "./profiles";
+import type { BlogProfile } from "./profiles";
+import { articleForNote, loadArticleLinks } from "./library";
+import type { ArticleLink } from "./library";
+import {
+  noteName,
+  notePath,
+  pastedImages,
+  storeAttachments,
+  preparePublication,
+  readNote,
+} from "./posts";
+import { imageCache, imageMime, noteFields, publicationRevision } from "./notes";
+import { confirmAction, confirmDeletion, message } from "./ui";
+import { PublishedPicker } from "./picker";
+
+import {
+  askTitle,
+  calendarDay,
+  chooseFolder,
+  chooseManuscript,
+  reviewImport,
+} from "./workspace";
+
+export default class BearPublisher extends Plugin {
+  settings = {
+    blogs: [] as BlogProfile[],
+    links: [] as ArticleLink[],
+  };
+  private saving = Promise.resolve();
+  private busy = false;
+  private revisions = new WeakMap<TFile, {
+    text?: string;
+    path: string;
+    mtime: number;
+    synced: string;
+    clean: boolean;
+  }>();
+  private actions = new Map<MarkdownView, {
+    file: TFile;
+    uid?: string;
+    blog?: BlogProfile;
+    clean: boolean;
+    buttons: HTMLElement[];
+  }>();
+
+  async onload() {
+    setLanguage(getLanguage());
+    const loaded: unknown = await this.loadData();
+    const data = isObject(loaded) ? loaded : {};
+    this.settings.blogs = loadConnections(data.blogs);
+    this.settings.links = loadArticleLinks(data.links);
+    this.addSettingTab(new BearSettings(this));
+    this.addCommand({
+      id: "publish",
+      name: strings.publishCurrent,
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        if (
+          !file ||
+          this.isTemplate(file.path) ||
+          this.localLink(file)?.published
+        )
+          return false;
+        if (!checking)
+          this.perform(() => this.exclusive(() => this.publish(file)));
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "new-post",
+      name: strings.newPost,
+      callback: () =>
+        this.perform(async () => {
+          const file = this.app.workspace.getActiveFile();
+          const blog = await this.selectBlog(file);
+          if (blog) await this.newPost(blog, file?.parent?.path);
+        }),
+    });
+    this.addCommand({
+      id: "import-published",
+      name: strings.importPost,
+      callback: () =>
+        this.perform(async () => {
+          const blog = await this.selectBlog(
+            this.app.workspace.getActiveFile(),
+          );
+          if (blog) this.openImport(blog);
+        }),
+    });
+    this.addCommand({
+      id: "update-post",
+      name: strings.updateCurrent,
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        const link = file && this.localLink(file);
+        if (!file || !link?.published || this.isUpToDate(file, link)) return false;
+        if (!checking)
+          this.perform(() => this.exclusive(() => this.publish(file)));
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "delete-published",
+      name: strings.deletePublished,
+      callback: () =>
+        this.perform(async () => {
+          const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+          const blog = await this.selectBlog(file);
+          if (!blog) return;
+          const link = file && this.localLink(file);
+          if (file && link?.published && link.domain === blog.subdomain)
+            await this.exclusive(() => this.removePublishedNote(blog, link.uid, file));
+          else
+            new PublishedPicker(this.app, this.api(blog), {
+              remove: (post) =>
+                this.exclusive(() => this.removePublished(blog, post)),
+            }).open();
+        }),
+    });
+    this.app.workspace.onLayoutReady(() => {
+      const { workspace, vault, metadataCache } = this.app;
+      const attach = (
+        event: Event,
+        data: DataTransfer | null,
+        editor: Editor,
+        file: TFile | null,
+      ) => {
+        if (
+          event.defaultPrevented ||
+          !file ||
+          !this.forPath(file.path) ||
+          this.isTemplate(file.path)
+        )
+          return;
+        const images = pastedImages(data);
+        if (!images.length) return;
+        event.preventDefault();
+        this.perform(async () => {
+          editor.replaceSelection(
+            await storeAttachments(this.app, file, images),
+          );
+        });
+      };
+      this.registerEvent(
+        workspace.on("editor-paste", (event, editor, info) =>
+          attach(event, event.clipboardData, editor, info.file),
+        ),
+      );
+      this.registerEvent(
+        workspace.on("editor-drop", (event, editor, info) =>
+          attach(event, event.dataTransfer, editor, info.file),
+        ),
+      );
+      this.registerEvent(
+        workspace.on("file-menu", (menu, file) => {
+          if (file instanceof TFolder) {
+            if (this.isTemplate(file.path)) return;
+            const blog = this.forPath(file.path);
+            if (!blog) return;
+            menu.addItem((item) =>
+              item
+                .setTitle(strings.newPost)
+                .setIcon("file-plus")
+                .onClick(() =>
+                  this.perform(() => this.newPost(blog, file.path)),
+                ),
+            );
+            menu.addItem((item) =>
+              item
+                .setTitle(strings.importPost)
+                .setIcon("download")
+                .onClick(() => this.openImport(blog, file.path)),
+            );
+          } else if (file instanceof TFile) {
+            this.addArticleActions(menu, file);
+          }
+        }),
+      );
+      this.registerEvent(
+        workspace.on("editor-menu", (menu, _editor, info) => {
+          if (info.file) this.addArticleActions(menu, info.file);
+        }),
+      );
+      this.registerEvent(
+        workspace.on("layout-change", () => this.refreshActions()),
+      );
+      this.registerEvent(
+        workspace.on("file-open", () => this.refreshActions()),
+      );
+      const refreshAfterEdit = debounce(() => this.refreshActions(), 120, true);
+      this.register(() => refreshAfterEdit.cancel());
+      this.registerEvent(workspace.on("editor-change", refreshAfterEdit));
+      const attachmentChanged = (file: TAbstractFile) => {
+        if (file instanceof TFile && imageMime(file.name)) {
+          this.revisions = new WeakMap();
+          refreshAfterEdit();
+        }
+      };
+      this.registerEvent(vault.on("modify", (file) => {
+        if (file instanceof TFile && file.extension === "md") refreshAfterEdit();
+        else attachmentChanged(file);
+      }));
+      this.registerEvent(vault.on("create", attachmentChanged));
+      this.registerEvent(vault.on("delete", attachmentChanged));
+      this.registerEvent(
+        metadataCache.on("changed", (file) => {
+          if (file === workspace.getActiveFile()) this.refreshActions();
+        }),
+      );
+      this.registerEvent(
+        vault.on("rename", (file, old) => {
+          attachmentChanged(file);
+          let changed = false;
+          if (file instanceof TFolder) {
+            for (const blog of this.settings.blogs) {
+              const root = blog.root;
+              if (containsPath(old, root)) {
+                blog.root = file.path + root.slice(old.length);
+                changed = true;
+              }
+            }
+          }
+          for (const link of this.settings.links)
+            if (link.path === old || link.path.startsWith(old + "/")) {
+              link.path = file.path + link.path.slice(old.length);
+              changed = true;
+            }
+          if (changed) this.perform(() => this.persist());
+          this.refreshActions();
+        }),
+      );
+      this.refreshActions();
+      this.perform(async () => {
+        for (const blog of this.settings.blogs) await this.prepareFolders(blog);
+      });
+    });
+  }
+  onunload() {
+    this.revisions = new WeakMap();
+    for (const { buttons } of this.actions.values())
+      buttons.forEach((button) => button.remove());
+    this.actions.clear();
+  }
+  persist() {
+    this.saving = this.saving
+      .catch(() => {})
+      .then(() => this.saveData(this.settings));
+    return this.saving;
+  }
+  perform(job: () => Promise<void>) {
+    void job().catch((e) => new Notice(message(e), 8000));
+  }
+  private async exclusive<T>(job: () => Promise<T>) {
+    if (this.busy) throw Error(strings.noteBusy);
+    this.busy = true;
+    try {
+      return await job();
+    } finally {
+      this.busy = false;
+      this.refreshActions();
+    }
+  }
+  private async ensureFolder(path: string) {
+    if (!this.app.vault.getFolderByPath(path))
+      await this.app.vault.createFolder(path);
+  }
+  templateFor(blog: BlogProfile) {
+    return blog.root + "/Template/Template.md";
+  }
+  async prepareFolders(blog: BlogProfile) {
+    await this.ensureFolder(blog.root);
+    const template = this.templateFor(blog);
+    if (this.app.vault.getFileByPath(template)) return;
+    await this.ensureFolder(template.slice(0, template.lastIndexOf("/")));
+    await this.app.vault.create(template, postTemplate);
+  }
+  private async newPost(blog: BlogProfile, context?: string) {
+    const title = await askTitle(this.app);
+    if (!title) return;
+    await this.prepareFolders(blog);
+    const root = blog.root;
+    let folder = root + "/" + calendarDay(new Date());
+    if (
+      context &&
+      context !== root &&
+      containsPath(root, context) &&
+      !this.isTemplate(context)
+    )
+      folder = /^\d{4}-\d{2}-\d{2}$/.test(context.split("/").pop() ?? "")
+        ? context
+        : context + "/" + noteName(title);
+    await this.ensureFolder(folder);
+    const template = this.app.vault.getFileByPath(this.templateFor(blog));
+    const text = template ? await this.app.vault.read(template) : postTemplate;
+    const file = await this.app.vault.create(
+      notePath(this.app, folder, title),
+      text,
+    );
+    await this.app.workspace.getLeaf(false).openFile(file);
+  }
+  openImport(blog: BlogProfile, folder?: string) {
+    new PublishedPicker(this.app, this.api(blog), {
+      importNote: (uid, images) =>
+        this.exclusive(() => this.importPost(blog, uid, images, folder)),
+    }).open();
+  }
+  private async importPost(
+    blog: BlogProfile,
+    uid: string,
+    images: boolean,
+    context?: string,
+  ) {
+    const { remoteProperties, documentText, importImages } = await import(
+      "./import"
+    );
+    const api = this.api(blog),
+      post = await api.getPost(uid);
+    const { vault, workspace, metadataCache } = this.app;
+    const root = blog.root;
+    const link = this.settings.links.find(
+      (item) =>
+        !item.deleted && item.uid === uid && item.domain === blog.subdomain,
+    );
+    const files = vault.getMarkdownFiles();
+    const stored = link && vault.getFileByPath(link.path);
+    const owned = (file: TFile) => {
+      const fm = metadataCache.getFileCache(file)?.frontmatter;
+      return fm?.bear_uid === uid && fm.bear_blog === blog.subdomain;
+    };
+    let file = stored && (link.pending || owned(stored)) ? stored : undefined;
+    if (!file) {
+      const matches = files.filter(owned);
+      if (matches.length === 1) file = matches[0];
+      else if (matches.length > 1) {
+        const selected = await chooseManuscript(this.app, matches);
+        if (!selected) return;
+        if (selected !== "new") file = selected;
+      }
+    }
+    let local;
+    if (file) {
+      const view = workspace.getActiveViewOfType(MarkdownView);
+      if (view?.file === file) await view.save();
+      local = readNote(await vault.read(file));
+      if (
+        post.last_modified &&
+        local.props.bear_last_modified === post.last_modified
+      ) {
+        if (images && file.parent) {
+          const cover =
+            typeof local.props.meta_image === "string"
+              ? local.props.meta_image
+              : "";
+          const clean = link?.syncedRevision
+            ? link.syncedRevision === await this.noteRevision(file, local)
+            : link?.syncedMtime === file.stat.mtime;
+          const result = await importImages(
+            this.app,
+            api,
+            { ...post, content: local.content, meta_image: cover },
+            file.parent.path,
+            local.props,
+          );
+          if (
+            result.content !== local.content ||
+            (local.props.meta_image ?? "") !== cover
+          ) {
+            await vault.modify(file, documentText(local.props, result.content));
+            const revision = clean
+              ? await this.noteRevision(file, { props: local.props, content: result.content })
+              : undefined;
+            await this.recordPublished(file, blog, post, revision);
+          }
+          if (result.failed)
+            new Notice(strings.imagesKeptOnline(result.failed));
+        }
+        return file;
+      }
+      if (
+        !(await reviewImport(
+          this.app,
+          file.path,
+          documentText(local.props, local.content),
+          documentText(remoteProperties(post), post.content),
+        ))
+      )
+        return;
+    } else {
+      const candidates = files.filter((f) => {
+        if (!containsPath(root, f.path) || this.isTemplate(f.path))
+          return false;
+        const fm = metadataCache.getFileCache(f)?.frontmatter;
+        return (
+          !fm?.bear_uid &&
+          (f.basename === post.title ||
+            fm?.title === post.title ||
+            Boolean(post.slug && fm?.slug === post.slug))
+        );
+      });
+      if (candidates.length) {
+        const choice = await chooseManuscript(this.app, candidates);
+        if (!choice) return;
+        if (choice !== "new") {
+          await this.recordPublished(choice, blog, post);
+          return choice;
+        }
+      }
+    }
+    const folder =
+      file?.parent?.path ??
+      (context && context !== root
+        ? context
+        : root +
+          "/" +
+          calendarDay(
+            post.published_date ? new Date(post.published_date) : new Date(),
+          ));
+    await this.ensureFolder(folder);
+    const props = { ...local?.props, ...remoteProperties(post) };
+    const result = images
+      ? await importImages(this.app, api, post, folder, props)
+      : { content: post.content, failed: 0 };
+    const text = documentText(props, result.content);
+    if (file) await vault.modify(file, text);
+    else
+      file = await vault.create(notePath(this.app, folder, post.title), text);
+    const revision = await this.noteRevision(file, { props, content: result.content });
+    await this.recordPublished(file, blog, post, revision);
+    if (result.failed) new Notice(strings.imagesKeptOnline(result.failed));
+    return file;
+  }
+  private isTemplate(path: string) {
+    return this.settings.blogs.some((blog) =>
+      containsPath(blog.root + "/Template", path),
+    );
+  }
+  private forPath(path: string) {
+    return this.settings.blogs.find((blog) =>
+      containsPath(blog.root, path),
+    );
+  }
+  private boundDomain(file: TFile, props: Record<string, unknown>) {
+    if (typeof props.bear_uid !== "string") return;
+    return this.settings.links.find(
+      (link) =>
+        !link.deleted &&
+        link.path === file.path &&
+        link.domain === props.bear_blog &&
+        link.uid === props.bear_uid,
+    )?.domain;
+  }
+  private async selectBlog(file?: TFile | null) {
+    const props =
+      file && this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const owner = file && props && this.boundDomain(file, props);
+    if (owner) {
+      const connected = this.settings.blogs.find(
+        (blog) => blog.subdomain === owner,
+      );
+      if (!connected) throw Error(strings.wrongBlog(owner));
+      return connected;
+    }
+    const folder = file && this.forPath(file.path);
+    if (folder) return folder;
+    const domain =
+      file && this.app.metadataCache.getFileCache(file)?.frontmatter?.bear_blog;
+    const prior = this.settings.blogs.find((b) => b.subdomain === domain);
+    if (prior) return prior;
+    if (!this.settings.blogs.length) throw Error(strings.enableFirst);
+    if (this.settings.blogs.length === 1) return this.settings.blogs[0];
+    return pickBlog(this.app, this.settings.blogs);
+  }
+  private localLink(
+    file: TFile,
+    props: Record<string, unknown> = this.app.metadataCache.getFileCache(file)
+      ?.frontmatter ?? {},
+    domain?: string,
+  ) {
+    const blog =
+      domain ??
+      this.boundDomain(file, props) ??
+      this.forPath(file.path)?.subdomain ??
+      (typeof props.bear_blog === "string" ? props.bear_blog : undefined) ??
+      this.settings.links.find((l) => l.pending && l.path === file.path)
+        ?.domain;
+    if (!blog) return;
+    const link = articleForNote(this.settings.links, file.path, props, blog);
+    if (
+      link &&
+      !this.settings.links.some((l) => l.domain === blog && l.uid === link.uid)
+    ) {
+      const duplicate = this.app.vault.getMarkdownFiles().some((other) => {
+        if (other === file) return false;
+        const fm = this.app.metadataCache.getFileCache(other)?.frontmatter;
+        return fm?.bear_blog === blog && fm?.bear_uid === link.uid;
+      });
+      if (duplicate) return;
+    }
+    return link;
+  }
+  private revisionForFields(file: TFile, fields: ReturnType<typeof noteFields>) {
+    return publicationRevision(fields, (path) =>
+      this.app.metadataCache.getFirstLinkpathDest(path, file.path),
+    );
+  }
+  private async noteRevision(file: TFile, note: ReturnType<typeof readNote>) {
+    // Imported manuscripts can include local properties that are invalid for publication.
+    try {
+      return await this.revisionForFields(file, noteFields(note.props, file.basename, note.content));
+    } catch {
+      return undefined;
+    }
+  }
+  private isUpToDate(file: TFile, link: ArticleLink) {
+    if (!link.published || link.pending) return false;
+    const view = this.app.workspace.getLeavesOfType("markdown")
+      .map((leaf) => leaf.view)
+      .find((view): view is MarkdownView =>
+        view instanceof MarkdownView && view.file === file && view.getMode() === "source",
+      );
+    const text = view?.getViewData();
+    const { path, stat: { mtime } } = file;
+    const synced = link.syncedRevision;
+    const saved = link.syncedMtime === mtime && (!view || text === view.data);
+    if (!synced) {
+      if (!saved) return false;
+      const media = this.app.metadataCache.getFileCache(file)?.frontmatter?.bear_media;
+      for (const [path, previous] of imageCache(media)) {
+        const image = this.app.vault.getFileByPath(path);
+        if (image?.stat.mtime !== previous.mtime || image.stat.size !== previous.size) return false;
+      }
+      return true;
+    }
+    const cached = this.revisions.get(file);
+    if (cached && cached.path === path && cached.mtime === mtime &&
+        cached.text === text && cached.synced === synced) return cached.clean;
+
+    // Keep the last known state visible while comparing a new editor snapshot.
+    const entry = { path, mtime, text, synced, clean: cached?.synced === synced ? cached.clean : saved };
+    this.revisions.set(file, entry);
+    const compare = async () => {
+      const note = readNote(text ?? await this.app.vault.cachedRead(file));
+      return synced === await this.noteRevision(file, note);
+    };
+    void compare().catch(() => false).then((clean) => {
+      if (this.revisions.get(file) !== entry || entry.clean === clean) return;
+      entry.clean = clean;
+      this.refreshActions();
+    });
+    return entry.clean;
+  }
+  private articleActions(file: TFile) {
+    const link = this.localLink(file);
+    const uid = link?.published ? link.uid : undefined;
+    const blog = uid
+      ? this.settings.blogs.find((profile) => profile.subdomain === link?.domain)
+      : undefined;
+    const clean = !!link?.published && this.isUpToDate(file, link);
+    const primary = clean
+      ? { icon: "check", title: strings.upToDate, label: strings.upToDate }
+      : uid
+        ? { icon: "refresh-cw", title: strings.updateCurrent, label: strings.updateShort }
+        : { icon: "send", title: strings.publishCurrent, label: strings.publishShort };
+    const items = [{ ...primary, disabled: clean, run: () => this.publish(file) }];
+    if (uid && blog)
+      items.push({
+        disabled: false,
+        icon: "trash-2",
+        title: strings.deletePublished,
+        label: strings.deleteItem,
+        run: () => this.removePublishedNote(blog, uid, file),
+      });
+    return { uid, blog, clean, items };
+  }
+  private addArticleActions(menu: Menu, file: TFile) {
+    if (
+      file.extension !== "md" ||
+      !this.settings.blogs.length ||
+      this.isTemplate(file.path)
+    )
+      return;
+    for (const action of this.articleActions(file).items)
+      menu.addItem((item) =>
+        item
+          .setTitle(action.title)
+          .setIcon(action.icon)
+          .setDisabled(action.disabled)
+          .onClick(() => this.perform(() => this.exclusive(action.run))),
+      );
+  }
+  refreshActions() {
+    const active = new Set<MarkdownView>();
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const view = leaf.view;
+      if (!(view instanceof MarkdownView)) return;
+      const file = view.file;
+      if (!file || this.isTemplate(file.path)) return;
+
+      active.add(view);
+      const { uid, blog, clean, items } = this.articleActions(file);
+      const previous = this.actions.get(view);
+      if (
+        previous?.file === file &&
+        previous.uid === uid &&
+        previous.blog === blog &&
+        previous.clean === clean &&
+        previous.buttons.every((button) => button.isConnected)
+      )
+        return;
+      previous?.buttons.forEach((button) => button.remove());
+      // Obsidian prepends each action to the note header.
+      const buttons = items.reverse().map((action) => {
+        const button = view.addAction(action.icon, action.title, () => {
+          if (!action.disabled && view.file === file)
+            this.perform(() => this.exclusive(action.run));
+        });
+        if (action.disabled) {
+          button.setAttribute("aria-disabled", "true");
+          button.tabIndex = -1;
+        }
+        button.addClass("bear-article-action");
+        button.createSpan({ text: action.label });
+        return button;
+      });
+      this.actions.set(view, { file, uid, blog, clean, buttons });
+    });
+    for (const [view, { buttons }] of this.actions)
+      if (!active.has(view)) {
+        buttons.forEach((button) => button.remove());
+        this.actions.delete(view);
+      }
+  }
+  private async saveOpenNote(file: TFile) {
+    const workspace = this.app.workspace;
+    const active = workspace.getActiveViewOfType(MarkdownView);
+    if (active?.file === file) return active.save();
+    for (const leaf of workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof MarkdownView && leaf.view.file === file)
+        return leaf.view.save();
+    }
+  }
+  private async publish(file: TFile) {
+    if (this.isTemplate(file.path)) return;
+    const profile = await this.selectBlog(file);
+    if (!profile) return;
+    await this.saveOpenNote(file);
+    const api = this.api(profile),
+      { props, content } = readNote(await this.app.vault.read(file));
+    const link = this.localLink(file, props, profile.subdomain);
+    const localFields = noteFields(props, file.basename, content);
+    const revision = await this.revisionForFields(file, localFields);
+    if (link?.published && !link.pending && link.syncedRevision === revision) return;
+    let previous: PostSummary | undefined;
+    if (link) {
+      try {
+        previous = await api.getPost(link.uid);
+      } catch (e) {
+        if (!(e instanceof BearHttpError && e.status === 404)) throw e;
+      }
+    }
+    if (link?.published && !previous) {
+      await this.unlinkDeletedPost(profile, link.uid, file);
+      new Notice(strings.alreadyRemoved);
+      return;
+    }
+    if (link?.pending && previous?.publish) {
+      await this.recordPublished(file, profile, previous);
+      return;
+    }
+    if (
+      previous &&
+      typeof props.bear_last_modified === "string" &&
+      previous.last_modified !== props.bear_last_modified &&
+      !(await confirmAction(
+        this.app,
+        strings.remoteChanged,
+        strings.overwriteBody,
+        strings.publishShort,
+      ))
+    )
+      return;
+    const fields = await preparePublication(
+      this.app,
+      api,
+      file,
+      props,
+      localFields,
+    );
+    if (
+      previous?.published_date &&
+      Date.parse(previous.published_date) > Date.now()
+    )
+      fields.published_date = new Date().toISOString();
+    if (previous && !fields.slug) delete fields.slug;
+    const saved = previous
+      ? await api.updatePost(previous.uid, fields)
+      : await api.createPost(fields);
+    await this.recordPublished(file, profile, saved, revision);
+    new Notice(previous?.publish ? strings.updated : strings.publishedNotice);
+  }
+  private async recordPublished(
+    file: TFile,
+    blog: BlogProfile,
+    post: PostSummary,
+    revision?: string,
+  ) {
+    const links = this.settings.links;
+    const entry = links.find(
+      (l) => l.domain === blog.subdomain && l.uid === post.uid,
+    ) ?? {
+      domain: blog.subdomain,
+      uid: post.uid,
+      path: file.path,
+      published: true,
+    };
+    if (!links.includes(entry)) links.push(entry);
+    Object.assign(entry, {
+      path: file.path,
+      published: true,
+      pending: true,
+      deleted: false,
+    });
+    await this.persist();
+    await this.app.fileManager.processFrontMatter(file, (fm) => {
+      Object.assign(fm, {
+        bear_blog: blog.subdomain,
+        bear_uid: post.uid,
+        bear_url: post.url,
+        bear_status: "published",
+        bear_last_modified: post.last_modified,
+        publish: true,
+      });
+    });
+    entry.pending = false;
+    entry.syncedMtime = revision ? file.stat.mtime : undefined;
+    entry.syncedRevision = revision;
+    await this.persist();
+  }
+  private removePublishedNote(blog: BlogProfile, uid: string, file: TFile) {
+    const title = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
+    return this.removePublished(blog, {
+      uid,
+      title: typeof title === "string" && title.trim() ? title.trim() : file.basename,
+    }, file);
+  }
+  private async removePublished(
+    blog: BlogProfile,
+    { uid, title }: Pick<PostSummary, "uid" | "title">,
+    file?: TFile,
+  ) {
+    if (!(await confirmDeletion(this.app, title, blog.subdomain + ".bearblog.dev")))
+      return;
+    const api = this.api(blog);
+    if (file) await this.saveOpenNote(file);
+    let post: PostSummary | undefined;
+    try {
+      post = await api.getPost(uid);
+    } catch (e) {
+      if (!(e instanceof BearHttpError && e.status === 404)) throw e;
+    }
+    if (post) {
+      if (
+        !post.publish ||
+        (post.published_date && Date.parse(post.published_date) > Date.now())
+      ) {
+        if (file) {
+          await this.app.fileManager.processFrontMatter(file, (fm) => {
+            fm.bear_status = "draft";
+            fm.publish = false;
+          });
+          const link = this.settings.links.find(
+            (l) => l.domain === blog.subdomain && l.uid === uid,
+          );
+          if (link) {
+            link.published = false;
+            link.pending = false;
+            await this.persist();
+          }
+        }
+        new Notice(strings.notPublished);
+        return;
+      }
+      try {
+        await api.deletePost(uid);
+      } catch (e) {
+        if (!(e instanceof BearHttpError && e.status === 404)) throw e;
+      }
+    }
+    await this.unlinkDeletedPost(blog, uid, file);
+    new Notice(post ? strings.deletedKeepNote : strings.alreadyRemoved);
+  }
+  private async unlinkDeletedPost(blog: BlogProfile, uid: string, file?: TFile) {
+    const entry = this.settings.links.find(
+      (l) => l.domain === blog.subdomain && l.uid === uid,
+    );
+    const owner =
+      file ??
+      (entry && this.app.vault.getFileByPath(entry.path)) ??
+      this.app.vault.getMarkdownFiles().find((f) => {
+        const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
+        return fm?.bear_blog === blog.subdomain && fm?.bear_uid === uid;
+      });
+    if (entry) {
+      entry.deleted = true;
+      entry.pending = false;
+      entry.published = false;
+      await this.persist();
+    }
+    if (owner) {
+      const { props } = readNote(await this.app.vault.read(owner));
+      if (props.bear_blog === blog.subdomain && props.bear_uid === uid) {
+        await this.app.fileManager.processFrontMatter(owner, (fm) => {
+          for (const key of [
+            "bear_uid",
+            "bear_url",
+            "bear_last_modified",
+            "bear_status",
+          ])
+            delete fm[key];
+          fm.publish = false;
+        });
+      }
+    }
+  }
+  api(profile: BlogProfile, key?: string) {
+    return new BearApi(
+      profile.subdomain,
+      key ?? this.app.secretStorage.getSecret(profile.secretName) ?? "",
+      (request) => requestUrl({ ...request, throw: false }),
+    );
+  }
+}
+function pickBlog(app: App, blogs: BlogProfile[]) {
+  return new Promise<BlogProfile | undefined>((resolve) => {
+    class Pick extends SuggestModal<BlogProfile> {
+      getSuggestions(query: string) {
+        return blogs.filter((b) => b.subdomain.includes(query.toLowerCase()));
+      }
+      renderSuggestion(blog: BlogProfile, el: HTMLElement) {
+        el.setText(blog.subdomain);
+      }
+      onChooseSuggestion(blog: BlogProfile) {
+        resolve(blog);
+      }
+      onClose() {
+        super.onClose();
+        window.setTimeout(() => resolve(undefined), 0);
+      }
+    }
+    const modal = new Pick(app);
+    modal.setPlaceholder(strings.chooseBlog);
+    modal.open();
+  });
+}
+
+class BearSettings extends PluginSettingTab {
+  private adding = false;
+  constructor(private owner: BearPublisher) {
+    super(owner.app, owner);
+  }
+  display() {
+    const { containerEl, owner } = this;
+    containerEl.empty();
+    containerEl.addClass("bear-settings");
+    for (const blog of owner.settings.blogs) this.connection(blog);
+    if (this.adding || !owner.settings.blogs.length) this.connection();
+    else {
+      const add = containerEl.createEl("button", { text: strings.addBlog });
+      add.onclick = () => {
+        this.adding = true;
+        this.display();
+      };
+    }
+  }
+  private connection(blog?: BlogProfile) {
+    const { containerEl, owner } = this;
+    const form = containerEl.createEl("form", { cls: "bear-connection" });
+    const domain = form
+      .createEl("label", { text: strings.subdomain })
+      .createEl("input", {
+        type: "text",
+        placeholder: "https://bearblog.dev/writer/api/v1/",
+        attr: { required: "true" },
+      });
+    domain.value = blog?.subdomain ? apiEndpoint(blog.subdomain) : "";
+    domain.readOnly = !!blog?.subdomain;
+    const key = form
+      .createEl("label", { text: strings.apiKey })
+      .createEl("input", {
+        type: "password",
+        attr: { autocomplete: "off", required: "true", spellcheck: "false" },
+      });
+    key.value = blog
+      ? (this.app.secretStorage.getSecret(blog.secretName) ?? "")
+      : "";
+    const submit = form.createEl("button", {
+      text: blog ? strings.testConnection : strings.connectBlog,
+      type: "submit",
+    });
+    const folder = blog
+      ? undefined
+      : form
+          .createEl("label", {
+            text: strings.folderName,
+            cls: "bear-folder-name",
+          })
+          .createEl("input", {
+            type: "text",
+            placeholder: owner.settings.blogs.length
+              ? "Bear Blog/writer"
+              : "Blog",
+          });
+    if (folder) {
+      const browse = form.createEl("button", {
+        text: strings.chooseFolder,
+        type: "button",
+        cls: "bear-pick-folder",
+      });
+      browse.onclick = () =>
+        chooseFolder(this.app, (path) => {
+          folder.value = path;
+        });
+    }
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      owner.perform(async () => {
+        submit.disabled = true;
+        try {
+          const name = blogDomain(domain.value);
+          if (!name) throw Error(strings.enterSubdomain);
+          const root = blog
+            ? blog.root
+            : folder?.value.trim() ||
+              (owner.settings.blogs.length ? "Bear Blog/" + name : "Blog");
+          if (!validRoot(root)) throw Error(strings.invalidFolder);
+          if (
+            owner.settings.blogs.some(
+              (b) =>
+                b !== blog &&
+                (b.subdomain === name || overlappingRoots(b.root, root)),
+            )
+          )
+            throw Error(strings.duplicateBlog);
+          if (this.app.vault.getFileByPath(root))
+            throw Error(strings.invalidFolder);
+          const profile: BlogProfile = {
+            subdomain: name,
+            root,
+            secretName: blog?.secretName ?? "bear-blog-" + crypto.randomUUID() + "-key",
+          };
+          const value = key.value.trim();
+          const data = await owner.api(profile, value).getBlog();
+          if (!blog || value !== this.app.secretStorage.getSecret(profile.secretName))
+            this.app.secretStorage.setSecret(profile.secretName, value);
+          if (!blog) owner.settings.blogs.push(profile);
+          await owner.persist();
+          new Notice(strings.connected(data.title ?? name));
+          this.adding = false;
+          this.display();
+          await owner.prepareFolders(profile);
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    };
+    if (!blog && owner.settings.blogs.length) {
+      const cancel = form.createEl("button", {
+        text: strings.cancel,
+        type: "button",
+      });
+      cancel.onclick = () => {
+        this.adding = false;
+        this.display();
+      };
+    }
+    if (blog) {
+      const info = containerEl.createDiv({ cls: "bear-blog-location" });
+      const location = info.createDiv({ cls: "bear-current-folder" });
+      location.createSpan({ text: strings.folderName });
+      location.createEl("strong", { text: blog.root });
+      const select = info.createEl("button", {
+        text: strings.chooseFolder,
+      });
+      select.onclick = () =>
+        chooseFolder(this.app, (path) =>
+          owner.perform(async () => {
+            if (
+              !validRoot(path) ||
+              owner.settings.blogs.some(
+                (b) => b !== blog && overlappingRoots(b.root, path),
+              )
+            )
+              throw Error(strings.duplicateBlog);
+            blog.root = path;
+            await owner.prepareFolders(blog);
+            await owner.persist();
+            owner.refreshActions();
+            this.display();
+          }),
+        );
+      const importButton = info.createEl("button", {
+        text: strings.importPost,
+      });
+      importButton.onclick = () => owner.openImport(blog);
+      const template = info.createEl("button", { text: strings.template });
+      template.onclick = () =>
+        owner.perform(async () => {
+          await owner.prepareFolders(blog);
+          const file = this.app.vault.getFileByPath(owner.templateFor(blog));
+          if (file) await this.app.workspace.getLeaf(false).openFile(file);
+        });
+      const remove = info.createEl("button", {
+        text: strings.disconnect,
+        cls: "mod-warning",
+      });
+      remove.onclick = () =>
+        owner.perform(async () => {
+          const confirmed = await confirmAction(
+            this.app,
+            strings.disconnectTitle(blog.subdomain + ".bearblog.dev"),
+            strings.disconnectEffect,
+            strings.disconnect,
+          );
+          if (!confirmed) return;
+          owner.settings.blogs = owner.settings.blogs.filter((b) => b !== blog);
+          await owner.persist();
+          owner.refreshActions();
+          this.display();
+        });
+    }
+  }
+}

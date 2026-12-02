@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  apiEndpoint,
+  blogDomain,
+  containsPath,
+  loadConnections,
+  overlappingRoots,
+  postTemplate,
+  validRoot,
+} from "../src/profiles.ts";
+
+test("loads addresses and key references from valid, distinct blog connections", () => {
+  const writer = { subdomain: "writer", root: "Blog", secretName: "writer-key" };
+  const studio = { subdomain: "studio", root: "Studio", secretName: "studio-key" };
+  const loaded = loadConnections([
+    { ...writer, apiKey: "private-value" },
+    studio,
+    { ...writer, root: "Elsewhere" },
+    { ...studio, subdomain: "third", root: "blog/Recipes" },
+    { ...studio, subdomain: "", root: "Missing domain" },
+  ]);
+  assert.deepEqual(loaded, [writer, studio]);
+  assert.equal(apiEndpoint(loaded[0].subdomain), "https://bearblog.dev/writer/api/v1/");
+  assert.equal(blogDomain("https://bearblog.dev/writer/api/v1/"), "writer");
+  assert.equal(blogDomain("https://another.example/writer/api/v1/"), "");
+});
+
+test("the starter template exposes each editable header and leaves new posts as drafts", () => {
+  for (const key of [
+    "title",
+    "tags",
+    "slug",
+    "alias",
+    "is_page",
+    "discoverable",
+    "lang",
+    "canonical_url",
+    "published_date",
+    "meta_description",
+    "meta_image",
+    "class_name",
+    "publish",
+  ]) {
+    assert.match(postTemplate, new RegExp("^" + key + ":", "m"));
+  }
+  assert.match(postTemplate, /^publish: false$/m);
+});
+
+import {
+  articleForNote,
+  loadArticleLinks,
+} from "../src/library.ts";
+test("copied notes never inherit the registered source note's publication", () => {
+  const owner = {
+    domain: "writer",
+    uid: "p1",
+    path: "My story.md",
+    published: true,
+  };
+  const props = { bear_blog: "writer", bear_uid: "p1", publish: true };
+  assert.equal(articleForNote([owner], "My story.md", props, "writer"), owner);
+  assert.equal(
+    articleForNote([owner], "My copy.md", props, "writer"),
+    undefined,
+  );
+  assert.equal(
+    articleForNote([owner], "My story.md", props, "another"),
+    undefined,
+  );
+  assert.equal(
+    articleForNote(
+      [{ ...owner, deleted: true }],
+      "My story.md",
+      props,
+      "writer",
+    ),
+    undefined,
+  );
+});
+test("a pending publication stays linked until local metadata has been written", () => {
+  const [link] = loadArticleLinks([{
+    domain: "writer", uid: "u1", path: "Note.md", published: true, pending: true,
+  }]);
+  assert.equal(articleForNote([link], "Note.md", {}, "writer"), link);
+});
+
+test("writing folders stay inside the vault and cannot overlap", () => {
+  const root = "Writing/My Blog";
+  assert.ok(validRoot(root));
+  assert.ok(!validRoot("../Blog"));
+  assert.ok(!validRoot(".obsidian/Blog"));
+  assert.ok(overlappingRoots("Writing", "writing/My Blog"));
+  assert.ok(!containsPath("Blog", "Blogging/Note.md"));
+});
