@@ -30,7 +30,7 @@ import {
   overlappingRoots,
 } from "./profiles";
 import type { BlogProfile } from "./profiles";
-import { articleForNote, loadArticleLinks } from "./library";
+import { articleForNote, bindPublishedNote, loadArticleLinks } from "./library";
 import type { ArticleLink } from "./library";
 import {
   noteName,
@@ -347,7 +347,7 @@ export default class BearPublisher extends Plugin {
     );
     const api = this.api(blog),
       post = await api.getPost(uid);
-    const { vault, workspace } = this.app;
+    const { vault } = this.app;
     const root = blog.root;
     const link = this.settings.links.find(
       (item) =>
@@ -381,20 +381,21 @@ export default class BearPublisher extends Plugin {
     }
     let local;
     if (file) {
-      const view = workspace.getActiveViewOfType(MarkdownView);
-      if (view?.file === file) await view.save();
+      await this.saveOpenNote(file);
       local = readNote(await vault.read(file));
       if (
         post.last_modified &&
         local.props.bear_last_modified === post.last_modified
       ) {
+        let writeMetadata = link?.pending ?? false;
+        let revision = link?.syncedRevision;
         if (images && file.parent) {
           const cover =
             typeof local.props.meta_image === "string"
               ? local.props.meta_image
               : "";
-          const clean = link?.syncedRevision
-            ? link.syncedRevision === await this.noteRevision(file, local)
+          const clean = revision
+            ? revision === await this.noteRevision(file, local)
             : link?.syncedMtime === file.stat.mtime;
           const result = await importImages(
             this.app,
@@ -408,13 +409,19 @@ export default class BearPublisher extends Plugin {
             (local.props.meta_image ?? "") !== cover
           ) {
             await vault.modify(file, documentText(local.props, result.content));
-            const revision = clean
+            revision = clean
               ? await this.noteRevision(file, { props: local.props, content: result.content })
               : undefined;
-            await this.recordPublished(file, blog, post, revision);
+            writeMetadata = true;
           }
           if (result.failed)
             new Notice(strings.imagesKeptOnline(result.failed));
+        }
+        if (writeMetadata) {
+          await this.recordPublished(file, blog, post, revision);
+        } else if (!link?.published || link.path !== file.path) {
+          bindPublishedNote(this.settings.links, blog.subdomain, uid, file.path);
+          await this.persist();
         }
         return file;
       }
@@ -735,22 +742,8 @@ export default class BearPublisher extends Plugin {
     post: PostSummary,
     revision?: string,
   ) {
-    const links = this.settings.links;
-    const entry = links.find(
-      (l) => l.domain === blog.subdomain && l.uid === post.uid,
-    ) ?? {
-      domain: blog.subdomain,
-      uid: post.uid,
-      path: file.path,
-      published: true,
-    };
-    if (!links.includes(entry)) links.push(entry);
-    Object.assign(entry, {
-      path: file.path,
-      published: true,
-      pending: true,
-      deleted: false,
-    });
+    const entry = bindPublishedNote(this.settings.links, blog.subdomain, post.uid, file.path);
+    entry.pending = true;
     await this.persist();
     await this.app.fileManager.processFrontMatter(file, (fm: Properties) => {
       Object.assign(fm, {

@@ -38,6 +38,26 @@ export function loadArticleLinks(value: unknown): ArticleLink[] {
   });
 }
 
+export function bindPublishedNote(
+  links: ArticleLink[],
+  domain: string,
+  uid: string,
+  path: string,
+): ArticleLink {
+  const entry = links.find((link) => link.domain === domain && link.uid === uid);
+  if (!entry) {
+    const created = { domain, uid, path, published: true };
+    links.push(created);
+    return created;
+  }
+  // A saved timestamp belongs to the previous file. A publication digest can still
+  // be compared with the content of a moved manuscript.
+  if (entry.path !== path || !entry.published) entry.syncedMtime = undefined;
+  if (!entry.published || entry.deleted) entry.syncedRevision = undefined;
+  Object.assign(entry, { path, published: true, pending: false, deleted: false });
+  return entry;
+}
+
 export function articleForNote(
   links: ArticleLink[],
   path: string,

@@ -49,6 +49,7 @@ test("the starter template exposes each editable header and leaves new posts as 
 
 import {
   articleForNote,
+  bindPublishedNote,
   loadArticleLinks,
 } from "../src/library.ts";
 test("copied notes never inherit the registered source note's publication", () => {
@@ -95,4 +96,20 @@ test("writing folders stay inside the vault and cannot overlap", () => {
   assert.ok(validRoot("文章/旅行 🌱"));
   assert.ok(overlappingRoots("Writing", "writing/My Blog"));
   assert.ok(!containsPath("Blog", "Blogging/Note.md"));
+});
+
+test("rebinding a moved manuscript updates the existing post and keeps its content baseline", () => {
+  const [owner] = loadArticleLinks([{
+    domain: "writer", uid: "p1", path: "Blog/Before.md", published: true,
+    syncedMtime: 42, syncedRevision: "published-revision",
+  }]);
+  const links = [owner];
+  const props = { bear_blog: "writer", bear_uid: "p1", publish: true };
+  const moved = "Blog/After.md";
+  assert.equal(bindPublishedNote(links, "writer", "p1", moved), owner);
+  assert.equal(links.length, 1);
+  assert.equal(owner.syncedRevision, "published-revision");
+  assert.equal(owner.syncedMtime, undefined);
+  assert.equal(articleForNote(links, moved, props, "writer"), owner);
+  assert.equal(articleForNote(links, "Blog/Before.md", props, "writer"), undefined);
 });
