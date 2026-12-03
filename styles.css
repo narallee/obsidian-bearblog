@@ -151,7 +151,7 @@
   position: absolute;
   width: 1px;
   height: 1px;
-  clip-path: inset(50%);
+  opacity: 0;
 }
 .bear-version-card {
   display: block;
@@ -371,15 +371,11 @@
 .bear-post-option {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: var(--size-4-2);
-  row-gap: 0;
+  gap: 0 var(--size-4-2);
 }
 .bear-post-option > input {
   grid-column: 1;
   grid-row: 1;
-}
-.bear-post-option .bear-tree-title {
-  display: contents;
 }
 .bear-tree-name {
   grid-column: 2;
@@ -430,9 +426,6 @@
 .bear-tree-group > .bear-post-option,
 .bear-tree-group > .bear-tree-group {
   margin-inline-start: var(--size-4-4);
-}
-.bear-tree-title {
-  min-width: 0;
 }
 .bear-tree-path {
   color: var(--text-muted);

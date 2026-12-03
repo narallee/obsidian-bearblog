@@ -8,15 +8,14 @@ import {
   Notice,
   Plugin,
   PluginSettingTab,
-  Setting,
   type SettingDefinitionRender,
   requestUrl,
-  requireApiVersion,
   SuggestModal,
   type TAbstractFile,
   TFile,
   TFolder,
 } from "obsidian";
+import { around } from "monkey-around";
 import { BearApi, BearHttpError, isObject } from "./api";
 import type { Post, PostSummary } from "./api";
 import { setLanguage, strings } from "./i18n";
@@ -31,7 +30,7 @@ import {
   overlappingRoots,
 } from "./profiles";
 import type { BlogProfile, HomeLink } from "./profiles";
-import { articleForNote, bindPublishedNote, loadArticleLinks, loadPostMedia, type PostMedia } from "./library";
+import { articleForNote, bindPublishedNote, loadArticleLinks, loadPostMedia, moveMediaPaths, siteLinkTarget, type PostMedia } from "./library";
 import type { ArticleLink } from "./library";
 import {
   documentText,
@@ -177,6 +176,30 @@ export default class BearPublisher extends Plugin {
     });
     this.app.workspace.onLayoutReady(() => {
       const { workspace, vault, metadataCache } = this.app;
+      // Reading view and the editor both open links here, before Obsidian creates a missing note.
+      this.register(around(workspace, {
+        openLinkText: next => async (text, sourcePath, newLeaf, state) => {
+          const target = this.blogLink(text, sourcePath);
+          if (!target) return next.call(workspace, text, sourcePath, newLeaf, state);
+          if (!target.file) {
+            window.open(target.url, "_blank", "noopener");
+            return;
+          }
+          await workspace.getLeaf(newLeaf).openFile(target.file, target.subpath
+            ? { ...state, eState: { ...state?.eState, subpath: target.subpath } } : state);
+        },
+        trigger: next => (name, ...args) => {
+          if (name === "hover-link") {
+            const [hover] = args;
+            if (isObject(hover) && typeof hover.linktext === "string" && typeof hover.sourcePath === "string") {
+              const target = this.blogLink(hover.linktext, hover.sourcePath);
+              if (target?.url) return;
+              if (target?.file) args[0] = { ...hover, linktext: target.file.path + target.subpath };
+            }
+          }
+          next.call(workspace, name, ...args);
+        },
+      }));
       const attach = (
         event: Event,
         data: DataTransfer | null,
@@ -316,6 +339,14 @@ export default class BearPublisher extends Plugin {
               link.path = file.path + link.path.slice(old.length);
               changed = true;
             }
+          if (file instanceof TFolder || imageMime(old) || imageMime(file.name)) {
+            for (const post of this.settings.postMedia) {
+              if (moveMediaPaths(post.images, old, file.path)) changed = true;
+            }
+            for (const home of this.settings.homes) {
+              if (home.media && moveMediaPaths(home.media, old, file.path)) changed = true;
+            }
+          }
           if (changed) this.perform(() => this.persist());
           this.refreshActions();
         }),
@@ -336,10 +367,10 @@ export default class BearPublisher extends Plugin {
   onunload() {
     this.stopWebsiteCheck();
     this.revisions = new WeakMap();
-    for (const [view, { buttons }] of this.actions) {
-      view.containerEl.removeClass("bear-compact-properties");
-      buttons.forEach((button) => button.remove());
-    }
+    this.app.workspace.iterateAllLeaves(({ view }) => {
+      if (view instanceof MarkdownView) view.containerEl.removeClass("bear-compact-properties");
+    });
+    for (const { buttons } of this.actions.values()) buttons.forEach(button => button.remove());
     this.actions.clear();
   }
   persist() {
@@ -629,8 +660,21 @@ export default class BearPublisher extends Plugin {
     );
   }
   private compactPost(file: TFile) {
-    return !this.isTemplate(file.path) && (!!this.boundDomain(file) ||
-      (!!this.forPath(file.path) && "slug" in this.properties(file)));
+    return this.isTemplate(file.path) || !!this.boundDomain(file) ||
+      (!!this.forPath(file.path) && "slug" in this.properties(file));
+  }
+  private blogLink(text: string, sourcePath: string) {
+    if (!text.startsWith("/") || text.startsWith("//") || this.isTemplate(sourcePath)) return;
+    const file = this.app.vault.getFileByPath(sourcePath);
+    if (!file) return;
+    const owner = this.boundDomain(file) ?? this.settings.homes.find(home => home.path === sourcePath)?.domain;
+    const blog = owner ? this.settings.blogs.find(profile => profile.subdomain === owner) : this.forPath(sourcePath);
+    if (!blog) return;
+    return siteLinkTarget(text, blog.subdomain, this.settings.links, this.settings.homes,
+      path => this.app.vault.getFileByPath(path), path => {
+        const legacy = this.app.vault.getFileByPath(path);
+        return legacy && this.properties(legacy).bear_url;
+      });
   }
   private forPath(path: string) {
     return this.settings.blogs.find((blog) =>
@@ -1020,7 +1064,7 @@ export default class BearPublisher extends Plugin {
     const api = this.api(profile);
     const previousTime = this.localLink(file, props, profile.subdomain)?.publicationTime;
     const localFields = noteFields(props, file.basename, content, previousTime);
-    if (!previous && !("slug" in props) && file.parent) {
+    if (!previous && !localFields.slug && file.parent) {
       const folder = manuscriptSection(profile.root, file.parent.path, file.basename, props.is_page === true);
       const slug = sectionSlug(profile.root, folder, localFields.title);
       if (slug) localFields.slug = slug;
@@ -1195,10 +1239,6 @@ function pickBlog(app: App, blogs: BlogProfile[]) {
   });
 }
 
-type ConnectionSetting = Pick<SettingDefinitionRender, "name" | "aliases"> & {
-  render: (setting: Setting) => void;
-};
-
 class BearSettings extends PluginSettingTab {
   private adding = false;
   constructor(private owner: BearPublisher) {
@@ -1206,7 +1246,7 @@ class BearSettings extends PluginSettingTab {
   }
   getSettingDefinitions() {
     const aliases = [strings.apiUrl, strings.apiKey, strings.folderName, strings.chooseFolder];
-    const connection = (blog?: BlogProfile): ConnectionSetting => ({
+    const connection = (blog?: BlogProfile): SettingDefinitionRender => ({
       name: blog ? blogHostname(blog.subdomain) : strings.connectBlog,
       aliases: blog ? [...aliases, strings.testConnection, strings.changeKey, strings.importPost, strings.template, strings.disconnect] : aliases,
       render: (setting) => {
@@ -1222,33 +1262,18 @@ class BearSettings extends PluginSettingTab {
         setting.settingEl.addClass("bear-add-blog");
         setting.addButton((button) => button.setButtonText(strings.addBlog).onClick(() => {
           this.adding = true;
-          this.refreshSettings();
+          this.update();
         }));
       },
     });
     return rows;
   }
 
-  // Obsidian before 1.13 renders the same controls through this entry point.
-  display() {
-    this.renderLegacySettings();
-  }
-  private renderLegacySettings() {
-    this.containerEl.empty();
-    for (const definition of this.getSettingDefinitions()) {
-      const setting = new Setting(this.containerEl).setName(definition.name);
-      definition.render(setting);
-    }
-  }
   updateFolderLabel(blog: BlogProfile) {
     const selector = `[data-bear-blog-folder="${blog.subdomain}"]`;
     this.containerEl?.querySelectorAll<HTMLElement>(selector).forEach(label => label.setText(blog.root));
   }
 
-  private refreshSettings() {
-    if (requireApiVersion("1.13.0")) this.update();
-    else this.renderLegacySettings();
-  }
   private connection(containerEl: HTMLElement, blog?: BlogProfile) {
     const { owner } = this;
     containerEl.addClass("bear-settings");
@@ -1280,7 +1305,7 @@ class BearSettings extends PluginSettingTab {
     if (owner.settings.blogs.length) {
       actions.createEl("button", { text: strings.cancel, attr: { type: "button" } }).onclick = () => {
         this.adding = false;
-        this.refreshSettings();
+        this.update();
       };
     }
     const submit = actions.createEl("button", {
@@ -1330,7 +1355,7 @@ class BearSettings extends PluginSettingTab {
           await owner.persist();
           new Notice(strings.connected(blogHostname(profile.subdomain)));
           this.adding = false;
-          this.refreshSettings();
+          this.update();
           await owner.ensureFolder(profile.root);
         } finally {
           connecting = false;
@@ -1430,7 +1455,7 @@ class BearSettings extends PluginSettingTab {
           await owner.ensureFolder(blog.root);
           await owner.persist();
           owner.refreshActions();
-          this.refreshSettings();
+          this.update();
         }),
       );
     const info = containerEl.createDiv({ cls: "bear-blog-actions" });
@@ -1456,7 +1481,7 @@ class BearSettings extends PluginSettingTab {
         owner.settings.blogs = owner.settings.blogs.filter((b) => b !== blog);
         await owner.persist();
         owner.refreshActions();
-        this.refreshSettings();
+        this.update();
       });
   }
 }

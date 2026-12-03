@@ -48,7 +48,53 @@ import {
   bindPublishedNote,
   loadArticleLinks,
   loadPostMedia,
+  moveMediaPaths,
+  siteLinkTarget,
 } from "../src/library.ts";
+
+test("moving a post folder or renaming a photo keeps the uploaded media for reuse", () => {
+  const recipe = { url: "https://media.example/recipe.webp", size: 12, mtime: 20 };
+  const cover = { url: "https://media.example/cover.webp", size: 15, mtime: 30 };
+  const images = { "Blog/Post/photo.png": recipe, "Blog/Postcard/cover.png": cover };
+  moveMediaPaths(images, "Blog/Post", "Archive/Recipe");
+  assert.deepEqual(images, { "Archive/Recipe/photo.png": recipe, "Blog/Postcard/cover.png": cover });
+  moveMediaPaths(images, "Archive/Recipe/photo.png", "Archive/Recipe/dinner.png");
+  assert.deepEqual(images, { "Archive/Recipe/dinner.png": recipe, "Blog/Postcard/cover.png": cover });
+});
+
+test("a Bear Blog route opens its registered local post or home page", () => {
+  const path = "mechakucha/recipes/炸酱面/炸酱面.md";
+  const post = { domain: "cook", published: true, uid: "recipe", path,
+    url: "https://cook.example/recipes/%E7%82%B8%E9%85%B1%E9%9D%A2/" };
+  const links = [{ ...post, domain: "other", path: "Other/Recipe.md", url: "https://other.example/recipes/炸酱面/" },
+    { ...post, uid: "old", deleted: true, path: "Old.md" }, post];
+  const homes = [{ domain: "cook", path: "mechakucha/mechakucha.md" }];
+  const files = new Set([path, "Elsewhere/My dinner.md", "mechakucha/mechakucha.md", "Notes/local.md"]);
+  const resolve = (text: string) => siteLinkTarget(text, "cook", links, homes,
+    path => files.has(path) ? path : null, () => undefined);
+  assert.deepEqual(resolve("/recipes/炸酱面/"), { file: path, subpath: "" });
+  post.path = "Elsewhere/My dinner.md";
+  assert.deepEqual(resolve("/recipes/%E7%82%B8%E9%85%B1%E9%9D%A2?print=1#材料"),
+    { file: post.path, subpath: "#材料" });
+  assert.deepEqual(resolve("/#Recipes"), { file: "mechakucha/mechakucha.md", subpath: "#Recipes" });
+  assert.deepEqual(resolve("/missing/"), { url: "https://cook.example/missing/" });
+  assert.deepEqual(resolve("/unimported"), { url: "https://cook.example/unimported" });
+  assert.deepEqual(resolve("/blog/?q=recipe#posts"), { url: "https://cook.example/blog/?q=recipe#posts" });
+  assert.deepEqual(resolve("/feed"), { url: "https://cook.example/feed" });
+  files.delete(post.path);
+  assert.deepEqual(resolve("/recipes/炸酱面/"), { url: post.url });
+  assert.deepEqual(siteLinkTarget("/blog/", "new-blog", links, [], () => null, () => undefined),
+    { url: "https://new-blog.bearblog.dev/blog/" });
+  for (const text of ["//outside.example/", "/Notes/local", "/Notes/local.md", "local", "#材料"])
+    assert.equal(resolve(text), undefined);
+});
+
+test("a post imported before website URLs moved out of frontmatter still opens", () => {
+  const post = { domain: "cook", published: true, uid: "recipe", path: "Recipes/Dinner.md" };
+  const result = siteLinkTarget("/recipes/dinner/", "cook", [post], [], path => path,
+    path => path === post.path ? "https://cook.example/recipes/dinner/" : undefined);
+  assert.deepEqual(result, { file: post.path, subpath: "" });
+});
 test("copied notes never inherit the registered source note's publication", () => {
   const owner = {
     domain: "writer",

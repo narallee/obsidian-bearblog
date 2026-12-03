@@ -1,6 +1,6 @@
 {
   "name": "bear-blog-publisher",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,13 +21,14 @@
     "eslint-plugin-obsidianmd": "^0.4.2",
     "fflate": "^0.8.3",
     "globals": "^17.15.0",
-    "obsidian": "1.14.4",
+    "obsidian": "1.16.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
     "@lezer/markdown": "^1.8.3",
-    "diff": "^9.0.0"
+    "diff": "^9.0.0",
+    "monkey-around": "^3.0.0"
   },
   "license": "MIT"
 }

@@ -1,8 +1,8 @@
 {
   "id": "bear-blog-publisher",
   "name": "Bear Blog Publisher",
-  "version": "0.6.0",
-  "minAppVersion": "1.11.5",
+  "version": "0.7.0",
+  "minAppVersion": "1.13.0",
   "description": "Publish, update, and import posts through the Bear Blog API.",
   "author": "narallee",
   "authorUrl": "https://github.com/narallee",

@@ -105,9 +105,8 @@ export class SiteImportPicker extends BearModal {
     const addRow = (parent: HTMLElement, item: Item) => {
       const label = parent.createEl("label", { cls: "bear-post-option" });
       const input = label.createEl("input", { type: "checkbox" });
-      const text = label.createSpan({ cls: "bear-tree-title" });
-      text.createSpan({ cls: "bear-tree-name", text: item?.post.title ?? this.homeTitle });
-      const preview = text.createEl("small", { cls: "bear-tree-path" });
+      label.createSpan({ cls: "bear-tree-name", text: item?.post.title ?? this.homeTitle });
+      const preview = label.createEl("small", { cls: "bear-tree-path" });
       rows.set(item, { input, path: preview });
       if (item?.post.published_date) {
         const date = new Date(item.post.published_date);
