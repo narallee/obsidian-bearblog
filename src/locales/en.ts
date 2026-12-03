@@ -1,3 +1,9 @@
+function countedImport(verb: string, count: number, includesHome: boolean) {
+  if (includesHome && count === 1) return verb + " home page";
+  const unit = includesHome ? "items" : count === 1 ? "post" : "posts";
+  return `${verb} ${count} ${unit}`;
+}
+
 const messages = {
   chooseFolder: "Browse folders",
   importTo: "Import to",
@@ -7,13 +13,14 @@ const messages = {
   datePublished: "Published",
   loadingPosts: "Loading published posts…",
   importSelected: "Import",
-  deleteEffect:
-    "This post will be deleted from Bear Blog. Your local note and attachments will be kept.",
+  deleteEffect: (hasLocalPost: boolean): string => hasLocalPost
+    ? "This post will be deleted from Bear Blog. Your local post and attachments will be kept."
+    : "This post will be deleted from Bear Blog.",
   deletePost: "Delete from Bear Blog?",
-  importCount: (n: number) => n === 1 ? "Import 1 post" : `Import ${n} posts`,
+  importCount: (count: number, includesHome: boolean) => countedImport("Import", count, includesHome),
   importProgress: (i: number, n: number) => `Importing ${i} of ${n}…`,
-  importFinished: (n: number) =>
-    n === 1 ? "Imported one post." : `Imported ${n} posts.`,
+  importFinished: (count: number, includesHome: boolean) =>
+    countedImport("Imported", count, includesHome) + ".",
   newPost: "New post",
   articleTitle: "Post title",
   create: "Create",
@@ -22,32 +29,34 @@ const messages = {
   upToDate: "Up to date",
   updateShort: "Update",
   updateCurrent: "Update on Bear Blog",
-  updateFromWebsite: "Update note from Bear Blog",
+  updateFromWebsite: "Update local post from Bear Blog",
   updated: "Post updated on Bear Blog.",
   importPost: "Import from Bear Blog",
   downloadImages: "Download post images",
-  linkExisting: "Link an existing manuscript",
-  keepLocalText:
-    "Choose a note to link to this post and keep its current text.",
-  importSeparate: "Import a separate copy",
+  linkExisting: "Link a local post",
+  keepLocalText: "Choose the matching local post. Linking keeps its current text.",
+  importSeparate: "Import as a new post",
   reviewImport: "Choose which version to use",
   localVersion: "Local",
   websiteVersion: "Bear Blog",
   template: "Template",
   imagesKeptOnline: (count: number) =>
     `Kept the Bear Blog URL for ${count} image(s) that could not be downloaded.`,
-  publishCurrent: "Publish note to Bear Blog",
+  publishCurrent: "Publish to Bear Blog",
   publishShort: "Publish",
   deletePublished: "Delete from Bear Blog",
   emptyBody: "Write some content before publishing.",
   noPublished: "No published posts found.",
-  alreadyPublished: "This note is already published.",
-  alreadyRemoved:
-    "This post has already been deleted from Bear Blog. Your local note is available to publish again.",
+  alreadyPublished: "This post is already published.",
+  alreadyRemoved: (hasLocalPost: boolean): string => hasLocalPost
+    ? "This post is no longer on Bear Blog. You can publish the local post again."
+    : "This post is no longer on Bear Blog.",
   scheduledNoDelete: "This post is scheduled and has been kept on Bear Blog.",
   notPublished: "This post is not published on Bear Blog.",
-  deletedKeepNote: "Post deleted from Bear Blog. Your local note has been kept.",
-  noteBusy: "A Bear Blog operation is already running for this note.",
+  postDeleted: (hasLocalPost: boolean): string => hasLocalPost
+    ? "Deleted from Bear Blog. Your local post is still in Obsidian."
+    : "Post deleted from Bear Blog.",
+  noteBusy: "Wait for the current operation to finish.",
   apiUrl: "API URL",
   apiKey: "API key",
   keyStorage: "Stored in the Obsidian keychain.",
@@ -59,25 +68,24 @@ const messages = {
   verifyAndSave: "Verify and save",
   testConnection: "Test connection",
   draftsFolder: "Drafts",
-  chooseBlog: "Choose a blog",
-  addBlog: "Add blog",
-  connectBlog: "Connect blog",
-  folderName: "Blog folder",
+  chooseBlog: "Choose a Bear Blog connection",
+  addBlog: "Add connection",
+  connectBlog: "Connect to Bear Blog",
+  folderName: "Post folder",
   sameAsDomain: "Same as subdomain",
-  invalidFolder: "Choose a folder inside this vault.",
-  duplicateBlog: "That blog or folder is already connected.",
+  invalidFolder: "Choose a folder in this vault.",
+  duplicateBlog: "This Bear Blog subdomain or folder is already in use.",
   disconnect: "Disconnect",
   disconnectTitle: (blog: string) => `Disconnect from ${blog}?`,
-  disconnectEffect: "Your local notes and your posts on Bear Blog will be kept.",
+  disconnectEffect: "Your local posts and your posts on Bear Blog will be kept.",
   templateMissing: "Could not open the post template.",
-  enableFirst: "Connect your blog in the plugin settings first.",
+  enableFirst: "Connect to Bear Blog in settings first.",
   previousPage: "Previous page",
   nextPage: "Next page",
   cancel: "Cancel",
-  invalidProperties: "Note properties must be a YAML mapping.",
+  invalidProperties: "Properties must be a YAML mapping.",
   remoteChanged: "This post has changed on Bear Blog",
-  overwriteBody:
-    "Continuing will replace the post on Bear Blog with this note.",
+  overwriteBody: "Continuing will replace the post body on Bear Blog with your local text.",
   publishedNotice: "Bear Blog post published.",
   untitledPost: "Bear Blog post",
   published: "Published",
@@ -89,7 +97,7 @@ const messages = {
   enterSubdomain: "Enter your Bear Blog API URL or subdomain in settings.",
   selectKey: "Enter your Bear Blog API key in settings.",
   checkKey: "Check your API key.",
-  upgradedBlog: "The Bear Blog API requires an upgraded blog.",
+  upgradedBlog: "This feature requires a Bear Blog upgrade.",
   notFound: "The requested item could not be found.",
   tooLarge: "The file exceeds the upload limit.",
   rateLimited: "Too many requests.",
@@ -99,10 +107,9 @@ const messages = {
   connected: (hostname: string) => `Connected to ${hostname}.`,
   paginationLabel: (page: number, count: number) =>
     `Page ${page} · Total: ${count}`,
-  missingImage: (path: string) => `Could not find the note image: ${path}`,
+  missingImage: (path: string) => `Image not found: ${path}`,
   oversizeImage: (path: string) => `${path} exceeds Bear Blog’s 10 MB upload limit.`,
-  wrongBlog: (domain: string) =>
-    `This note is linked to ${domain}. Connect that blog in settings.`,
+  wrongBlog: (host: string) => `This post is linked to ${host}. Connect that subdomain in settings first.`,
   textRequired: (field: string) => `${field} must be text.`,
   booleanRequired: (field: string) => `${field} must be true or false.`,
   invalidField: (field: string) =>

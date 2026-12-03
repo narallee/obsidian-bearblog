@@ -99,7 +99,7 @@ export function confirmAction(
   });
 }
 
-export function confirmDeletion(app: App, title: string, host: string) {
+export function confirmDeletion(app: App, title: string, host: string, hasLocalPost: boolean) {
   return confirmAction(
     app,
     strings.deletePost,
@@ -107,7 +107,7 @@ export function confirmDeletion(app: App, title: string, host: string) {
       const article = el.createDiv({ cls: "bear-delete-target" });
       article.createEl("strong", { text: title });
       article.createSpan({ text: host, cls: "bear-blog-host" });
-      el.createEl("p", { text: strings.deleteEffect });
+      el.createEl("p", { text: strings.deleteEffect(hasLocalPost) });
     },
     strings.deleteItem,
   );

@@ -168,7 +168,9 @@ export class SiteImportPicker extends BearModal {
         input.indeterminate = count > 0 && count < entries.length;
       }
       submit.disabled = this.selected.size === 0;
-      submit.setText(this.selected.size ? strings.importCount(this.selected.size) : strings.importSelected);
+      submit.setText(this.selected.size
+        ? strings.importCount(this.selected.size, this.selected.has(null))
+        : strings.importSelected);
     };
     const select = (entries: Item[], checked: boolean) => {
       for (const item of entries) {
@@ -191,6 +193,7 @@ export class SiteImportPicker extends BearModal {
     const items = [...this.selected];
     this.errors.clear();
     let imported = 0;
+    let importedHome = false;
     let lastFile: TFile | undefined;
     for (const [i, item] of items.entries()) {
       if (!this.active) return;
@@ -198,13 +201,17 @@ export class SiteImportPicker extends BearModal {
       try {
         const file = await this.options.importNote(item, this.images, this.options.folder);
         this.selected.delete(item);
-        if (file) { imported++; lastFile = file; }
+        if (file) {
+          imported++;
+          if (item === null) importedHome = true;
+          lastFile = file;
+        }
       } catch (error) {
         this.errors.set(item, (item?.post.title ?? this.homeTitle) + " — " + message(error));
       }
     }
     if (!this.active) return;
-    if (imported) new Notice(strings.importFinished(imported));
+    if (imported) new Notice(strings.importFinished(imported, importedHome));
     if (this.errors.size) { this.render(); return; }
     this.close();
     if (items.length === 1 && lastFile) await this.app.workspace.getLeaf(false).openFile(lastFile);

@@ -598,7 +598,7 @@ export default class BearPublisher extends Plugin {
       const connected = this.settings.blogs.find(
         (blog) => blog.subdomain === owner,
       );
-      if (!connected) throw Error(strings.wrongBlog(owner));
+      if (!connected) throw Error(strings.wrongBlog(blogHostname(owner)));
       return connected;
     }
     const folder = file && this.forPath(file.path);
@@ -881,8 +881,8 @@ export default class BearPublisher extends Plugin {
       }
     }
     if (link?.published && !previous) {
-      await this.unlinkDeletedPost(profile, link.uid, file);
-      new Notice(strings.alreadyRemoved);
+      const keptLocalPost = await this.unlinkDeletedPost(profile, link.uid, file);
+      new Notice(strings.alreadyRemoved(keptLocalPost));
       return;
     }
     if (link?.pending && previous?.publish) {
@@ -982,11 +982,12 @@ export default class BearPublisher extends Plugin {
     { uid, title }: Pick<PostSummary, "uid" | "title">,
     file?: TFile,
   ) {
-    if (!(await confirmDeletion(this.app, title, blogHostname(blog.subdomain))))
+    if (!(await confirmDeletion(this.app, title, blogHostname(blog.subdomain), !!file)))
       return;
     const api = this.api(blog);
     if (file) await this.saveOpenNote(file);
     let post: PostSummary | undefined;
+    let deleted = false;
     try {
       post = await api.getPost(uid);
     } catch (e) {
@@ -1016,12 +1017,13 @@ export default class BearPublisher extends Plugin {
       }
       try {
         await api.deletePost(uid);
+        deleted = true;
       } catch (e) {
         if (!(e instanceof BearHttpError && e.status === 404)) throw e;
       }
     }
-    await this.unlinkDeletedPost(blog, uid, file);
-    new Notice(post ? strings.deletedKeepNote : strings.alreadyRemoved);
+    const keptLocalPost = await this.unlinkDeletedPost(blog, uid, file);
+    new Notice(deleted ? strings.postDeleted(keptLocalPost) : strings.alreadyRemoved(keptLocalPost));
   }
   private async unlinkDeletedPost(blog: BlogProfile, uid: string, file?: TFile) {
     const entry = this.settings.links.find(
@@ -1056,8 +1058,10 @@ export default class BearPublisher extends Plugin {
             delete fm[key];
           fm.publish = false;
         });
+        return true;
       }
     }
+    return false;
   }
   api(profile: BlogProfile, key?: string) {
     return new BearApi(
