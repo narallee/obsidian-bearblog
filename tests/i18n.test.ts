@@ -19,7 +19,7 @@ test("localizes commands, settings and generated messages using Obsidian locale 
     assert.equal(strings.apiKey, apiKey);
     for (const label of [strings.importPost, strings.publishCurrent, strings.updateCurrent, strings.deletePublished])
       assert.ok(label.includes("Bear Blog"), label);
-    assert.ok(strings.connected("My blog").includes("My blog"));
+    assert.ok(strings.connected("writer.bearblog.dev").includes("writer.bearblog.dev"));
     assert.ok(strings.paginationLabel(2, 25).includes("25"));
   }
 });

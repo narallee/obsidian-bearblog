@@ -26,10 +26,9 @@ test("note properties only contribute API fields with their original types", () 
       meta_image: "",
     },
   );
-  assert.throws(
-    () => noteFields({ published_date: "2026-12-01T12:00" }, "File", ""),
-    /time zone/,
-  );
+  assert.equal(noteFields({ published_date: "2026-12-01T12:00" }, "File", "").published_date,
+    new Date(2026, 11, 1, 12, 0).toISOString());
+  assert.throws(() => noteFields({ published_date: "2026-02-30" }, "File", ""));
   assert.throws(() => noteFields({ is_page: "false" }, "File", ""), /is_page/);
 });
 

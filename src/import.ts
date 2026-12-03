@@ -44,7 +44,7 @@ const extensions = new Map(
 export async function importImages(
   app: App,
   api: BearApi,
-  post: Post,
+  post: Pick<Post, "content" | "meta_image">,
   folder: string,
   props: Properties,
 ) {

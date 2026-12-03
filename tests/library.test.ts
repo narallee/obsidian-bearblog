@@ -5,6 +5,7 @@ import {
   blogDomain,
   containsPath,
   loadConnections,
+  loadHomeLinks,
   overlappingRoots,
   postTemplate,
   validRoot,
@@ -112,4 +113,14 @@ test("rebinding a moved manuscript updates the existing post and keeps its conte
   assert.equal(owner.syncedMtime, undefined);
   assert.equal(articleForNote(links, moved, props, "writer"), owner);
   assert.equal(articleForNote(links, "Blog/Before.md", props, "writer"), undefined);
+});
+
+test("keeps the home note binding across reconnects and reads the earlier profile path", () => {
+  const profile = { subdomain: "writer", root: "Blog", homePath: "Blog/Blog.md" };
+  const migrated = loadHomeLinks(undefined, [profile]);
+  assert.deepEqual(migrated, [{ domain: "writer", path: "Blog/Blog.md" }]);
+  const saved = { domain: "writer", path: "Writing/Home.md", remoteRevision: "site", localRevision: "note",
+    media: { "Writing/photo.png": { url: "https://example.com/photo.png", mtime: 7, size: 42 } } };
+  assert.deepEqual(loadHomeLinks([saved], [profile]), [saved]);
+  assert.deepEqual(loadHomeLinks([saved], []), [saved]);
 });

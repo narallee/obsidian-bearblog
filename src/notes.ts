@@ -5,14 +5,16 @@ import type { PostFields } from "./api.ts";
 export type Properties = Record<string, unknown>;
 
 function dateWithZone(value: unknown) {
-  if (
-    typeof value !== "string" ||
-    !/(Z|[+-]\d\d:\d\d)$/i.test(value) ||
-    !Number.isFinite(Date.parse(value))
-  ) {
-    throw new Error(strings.dateWithZone);
+  if (typeof value !== "string") throw new Error(strings.dateWithZone);
+  if (/(Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value))) return value;
+
+  // Obsidian's native date and time editor stores a local timestamp without an offset.
+  const local = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2}))?)?$/.exec(value);
+  if (local) {
+    const date = new Date(local[1] + "T" + (local[2] ?? "00:00") + ":" + (local[3] ?? "00"));
+    if (Number.isFinite(date.getTime()) && date.getDate() === Number(local[1].slice(-2))) return date.toISOString();
   }
-  return value;
+  throw new Error(strings.dateWithZone);
 }
 export function noteFields(
   props: Properties,

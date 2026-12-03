@@ -1,5 +1,6 @@
-import { App, Modal, SuggestModal, TFile, TFolder } from "obsidian";
+import { App, Modal, stringifyYaml, SuggestModal, TFile, TFolder } from "obsidian";
 import { strings } from "./i18n";
+import type { Properties } from "./notes";
 import { action, row } from "./ui";
 
 export function* blogNotes(folder: TFolder | null): Generator<TFile> {
@@ -10,25 +11,35 @@ export function* blogNotes(folder: TFolder | null): Generator<TFile> {
   }
 }
 
-export function chooseFolder(app: App, select: (path: string) => void) {
-  class FolderPicker extends SuggestModal<TFolder> {
-    private folders = app.vault
-      .getAllFolders()
-      .sort((a, b) => a.path.localeCompare(b.path));
-    getSuggestions(query: string) {
-      return this.folders.filter((f) =>
-        f.path.toLowerCase().includes(query.toLowerCase()),
-      );
-    }
-    renderSuggestion(folder: TFolder, el: HTMLElement) {
-      el.setText(folder.path);
-    }
-    onChooseSuggestion(folder: TFolder) {
-      select(folder.path);
+function importFolderPaths(app: App, root: string) {
+  const parent = app.vault.getFolderByPath(root);
+  const folders = parent ? [parent] : [];
+  for (const folder of folders) {
+    for (const child of folder.children) {
+      if (child instanceof TFolder && child.path !== root + "/Template")
+        folders.push(child);
     }
   }
+  return parent ? folders.map(folder => folder.path) : [root];
+}
+
+export function chooseFolder(
+  app: App,
+  select: (path: string) => void,
+  root?: string,
+) {
+  const paths = root ? importFolderPaths(app, root) : app.vault.getAllFolders().map(f => f.path);
+  paths.sort((a, b) => a.localeCompare(b));
+  class FolderPicker extends SuggestModal<string> {
+    getSuggestions(query: string) {
+      const search = query.toLowerCase();
+      return paths.filter(path => path.toLowerCase().includes(search));
+    }
+    renderSuggestion(path: string, el: HTMLElement) { el.setText(path); }
+    onChooseSuggestion(path: string) { select(path); }
+  }
   const picker = new FolderPicker(app);
-  picker.setPlaceholder(strings.folderName);
+  picker.setPlaceholder(root ? strings.importTo : strings.folderName);
   picker.open();
 }
 
@@ -94,50 +105,39 @@ export function chooseManuscript(app: App, files: TFile[]) {
   });
 }
 
-export function reviewImport(
-  app: App,
-  path: string,
-  local: string,
-  remote: string,
+export function reviewVersions(
+  app: App, path: string,
+  local: { props: Properties; content: string }, remote: { props: Properties; content: string },
+  fields: readonly string[],
 ) {
-  return new Promise<boolean>((resolve) => {
+  const changed = fields.filter(key =>
+    JSON.stringify(local.props[key] ?? "") !== JSON.stringify(remote.props[key] ?? ""),
+  );
+  return new Promise<"local" | "website" | undefined>((resolve) => {
     class Review extends Modal {
       onOpen() {
         this.setTitle(strings.reviewImport);
-        this.contentEl.createEl("p", { text: path });
+        this.contentEl.createDiv({ text: path, cls: "bear-blog-host" });
         const versions = this.contentEl.createDiv({ cls: "bear-versions" });
-        for (const [label, text] of [
-          [strings.localVersion, local],
-          [strings.websiteVersion, remote],
-        ]) {
+        for (const [label, note] of [
+          [strings.localVersion, local], [strings.websiteVersion, remote],
+        ] as const) {
           const section = versions.createDiv();
           section.createEl("strong", { text: label });
-          section.createEl("pre", { text });
+          const preview = section.createDiv({ cls: "bear-version-preview" });
+          if (changed.length) {
+            const props = Object.fromEntries(changed.map(key => [key, note.props[key] ?? null]));
+            preview.createEl("pre", { text: stringifyYaml(props).trimEnd() });
+          }
+          preview.createEl("pre", { text: note.content });
         }
-        const buttons = row(this.contentEl);
-        action(buttons, strings.cancel, () => this.close());
-        action(
-          buttons,
-          strings.useWebsite,
-          () => {
-            resolve(true);
-            this.close();
-          },
-          "mod-cta",
-        );
+        const buttons = this.contentEl.createDiv({ cls: "bear-modal-footer" });
+        action(buttons, strings.cancel, () => this.close()).focus();
+        action(buttons, strings.publishLocal, () => { resolve("local"); this.close(); });
+        action(buttons, strings.useWebsite, () => { resolve("website"); this.close(); }, "mod-cta");
       }
-      onClose() {
-        resolve(false);
-      }
+      onClose() { resolve(undefined); }
     }
     new Review(app).open();
   });
-}
-
-export function calendarDay(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
 }

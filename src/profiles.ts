@@ -1,4 +1,5 @@
 import { isObject } from "./api.ts";
+import { imageCache, type UploadedImage } from "./notes.ts";
 
 export type BlogProfile = {
   subdomain: string;
@@ -36,6 +37,9 @@ export function blogDomain(input: string) {
   )?.[1];
   return domain && domainPattern.test(domain) ? domain : "";
 }
+export function blogHostname(subdomain: string) {
+  return subdomain + ".bearblog.dev";
+}
 export function apiEndpoint(domain: string) {
   return `https://bearblog.dev/${domain}/api/v1/`;
 }
@@ -59,9 +63,42 @@ export function loadConnections(value: unknown): BlogProfile[] {
       blog.subdomain === subdomain || overlappingRoots(blog.root, root),
     ))
       continue;
-    blogs.push({ subdomain, root, secretName });
+    const profile: BlogProfile = { subdomain, root, secretName };
+    blogs.push(profile);
   }
   return blogs;
+}
+
+export type HomeLink = {
+  domain: string;
+  path: string;
+  remoteRevision?: string;
+  localRevision?: string;
+  media?: Record<string, UploadedImage>;
+};
+
+export function loadHomeLinks(value: unknown, profiles: unknown): HomeLink[] {
+  const links: HomeLink[] = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!isObject(item) || typeof item.domain !== "string" || typeof item.path !== "string") continue;
+      links.push({
+        domain: item.domain, path: item.path,
+        remoteRevision: typeof item.remoteRevision === "string" ? item.remoteRevision : undefined,
+        localRevision: typeof item.localRevision === "string" ? item.localRevision : undefined,
+        media: item.media ? Object.fromEntries(imageCache(item.media)) : undefined,
+      });
+    }
+  }
+  // Earlier development builds stored the home path on the connection.
+  if (Array.isArray(profiles)) {
+    for (const profile of profiles) {
+      if (isObject(profile) && typeof profile.homePath === "string" && typeof profile.subdomain === "string" &&
+          !links.some(link => link.domain === profile.subdomain))
+        links.push({ domain: profile.subdomain, path: profile.homePath });
+    }
+  }
+  return links;
 }
 
 export const postTemplate = [
@@ -69,14 +106,14 @@ export const postTemplate = [
   "title:",
   "slug:",
   "alias:",
-  "tags: []",
-  "is_page: false",
-  "discoverable: false",
-  "lang:",
-  "published_date:",
   "canonical_url:",
+  "published_date:",
+  "is_page: false",
   "meta_description:",
   "meta_image:",
+  "lang:",
+  "tags: []",
+  "discoverable: false",
   "class_name:",
   "publish: false",
   "---",

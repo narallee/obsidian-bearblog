@@ -1,9 +1,9 @@
 import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import { BearApi, isObject, uploadLimit } from "./api";
-import { invalidNameCharacter } from "./profiles";
+import { noteName } from "./site";
 import { strings } from "./i18n";
 import { coverPath, imageCache, imageMime, type noteFields, rewriteImages } from "./notes";
-import type { Properties } from "./notes";
+import type { Properties, UploadedImage } from "./notes";
 
 export function readNote(text: string) {
   const info = getFrontMatterInfo(text);
@@ -29,6 +29,15 @@ export async function preparePublication(
   // The publish button always makes the article public immediately.
   if (fields.published_date && Date.parse(fields.published_date) > Date.now())
     delete fields.published_date;
+  await prepareImages(app, api, file, props, fields);
+  return { ...fields, publish: true };
+}
+
+export async function prepareImages(
+  app: App, api: BearApi, file: TFile, props: Properties,
+  fields: { content?: string; meta_image?: string },
+  saveMedia?: (media: Record<string, UploadedImage>) => Promise<void>,
+) {
   const cache = imageCache(
     (props.bear_media_blog ?? props.bear_blog) === api.subdomain
       ? props.bear_media
@@ -50,26 +59,19 @@ export async function preparePublication(
     );
     cache.set(attachment.path, { mtime, size, url: result.url });
     // Keep successful uploads for a retry if a later attachment or post fails.
-    await app.fileManager.processFrontMatter(file, (fm: Properties) => {
+    const media = Object.fromEntries(cache);
+    if (saveMedia) await saveMedia(media);
+    else await app.fileManager.processFrontMatter(file, (fm: Properties) => {
       fm.bear_media_blog = api.subdomain;
-      fm.bear_media = Object.fromEntries(cache);
+      fm.bear_media = media;
     });
     return result.url;
   };
-  fields.content = await rewriteImages(content, upload);
+  fields.content = await rewriteImages(fields.content ?? "", upload);
   if (fields.meta_image) {
     const path = coverPath(fields.meta_image);
     if (path) fields.meta_image = (await upload(path)) ?? fields.meta_image;
   }
-  return { ...fields, publish: true };
-}
-
-export function noteName(title: string) {
-  const clean = Array.from(title, (character) => invalidNameCharacter(character) ? " " : character)
-    .join("")
-    .trim()
-    .replace(/^[. ]+|[. ]+$/g, "");
-  return Array.from(clean).slice(0, 80).join("") || strings.untitledPost;
 }
 
 export function notePath(app: App, folder: string, title: string) {

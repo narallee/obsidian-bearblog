@@ -4,24 +4,31 @@ English · [简体中文](README.zh-CN.md)
 
 ## Connect your blog
 
-Bear Blog offers API access for upgraded blogs. Sign in, select the blog you want to connect, and open **Settings → API**. Generate a key, then copy the **API URL** and **API key**. [Sign in to Bear Blog](https://bearblog.dev/accounts/login/) · [API documentation](https://docs.bearblog.dev/api/)
+[Sign in to Bear Blog](https://bearblog.dev/accounts/login/), select your blog, and open **Settings → API**. Generate a key and copy the **API URL** and **API key**. API access requires an upgraded blog. [API documentation](https://docs.bearblog.dev/api/)
 
-In Obsidian, open **Settings → Bear Blog Publisher** and enter the URL and key. Click **Connect blog** to use your Bear subdomain as a folder at the top of the vault (for example, `testapi/`), or choose your own folder first. Moving or renaming that folder in Obsidian also updates its path in the plugin settings.
-
-The API key is stored in the Obsidian keychain. The plugin saves the entry name in its settings and shows it under **API key**. Use **Test connection** to check the saved key. To replace it, choose **Change key**, enter the new API key, then click **Verify and save**.
+In Obsidian, paste both into **Settings → Bear Blog Publisher** and click **Connect blog**. The default folder uses your subdomain (for example, `example/`), or you can choose your own. The plugin follows the folder if you move or rename it in Obsidian. The key is stored in the Obsidian keychain. You can test the connection or change the key in the plugin settings.
 
 ## Import existing posts
 
-Right-click the blog folder and choose **Import from Bear Blog**. Select the published posts you want to import. To keep a local copy of images hosted on your blog, select **Download post images**. Click **Import selected** to save each post as a Markdown note.
+Click **Import from Bear Blog** in the plugin settings. The first row shows the home page under your blog’s title. You can select it, individual posts, or a whole section. Each selected item shows its destination. Use **Change** to choose another parent folder, or start the import by right-clicking that folder.
 
-If you edit a post in the Bear Blog dashboard, import it again to compare the website version with your local note. Choose **Apply website version** to bring those edits into Obsidian.
+Each post gets a folder for its note and images, such as `example/blog/Ramblings/Ramblings.md`. A section page lives directly in its section, such as `example/recipes/Recipes.md`. Blog images download beside the note by default. Importing a post again uses its existing note.
 
-## Publish and update posts
+The home page lives at the blog root, for example `example/example.md`. Edit the body, blog title (`title`), or icon (`favicon`), then click **Update home page** to sync your changes.
 
-Open an existing note, or right-click the blog folder and choose **New post**. When the post is ready, click **Publish** at the top right of the note to publish it with its images.
+![Selected section page and recipe with their local paths in the import dialog](docs/images/import-tree-en.png)
 
-After import or publication, the note shows **Up to date**. Editing a publishable field or the body, or replacing a local image, changes the button to **Update**.
+## Write and publish
 
-When you open a published note, the plugin checks its website version. It checks again every five minutes while that note is active and visible. If the website copy has changed, click **Review website changes** to compare the two versions. Your note is only replaced when you choose **Apply website version**.
+Open an existing note, or right-click your blog folder and choose **New post**. When you're ready, click **Publish** at the top right of the note to publish it with its images.
 
-To take a post down, right-click its note, choose **Delete from Bear Blog**, and confirm. The manuscript and its images stay in your vault.
+Each blog has its own `Template/Template.md`. Click **Template** in the plugin settings to edit the properties and text that new posts start with, such as default tags or section headings. The template’s `slug` corresponds to `link` in the Bear editor. To pick a time for `published_date`, click its property type icon in Obsidian and select **Date & time**. Leave it blank to let Bear set the time when you publish.
+
+New notes start as local drafts. **Publish** makes a post public immediately and writes its URL and publication time back to the note. Toggling the `publish` property alone does not send anything to Bear.
+
+After you publish or import a post, you can manage it from the top right of the note.
+
+- Click **Update** to bring edits from Bear Blog into your note. If both versions changed, compare the text and changed properties, then choose **Apply website version** or **Publish local version**. **Cancel** keeps both copies as they are. If you edited only the note, **Update** publishes those edits. Once the two match, the button reads **Up to date**.
+- **Delete** permanently removes the post from your blog after confirmation. Your local note and images stay in the vault. You can also right-click the note and choose **Delete from Bear Blog**.
+
+![Update and Delete at the top right of a note](docs/images/note-actions-en.png)
