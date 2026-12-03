@@ -95,7 +95,8 @@ export default class BearPublisher extends Plugin {
     const data = isObject(loaded) ? loaded : {};
     this.settings.blogs = loadConnections(data.blogs);
     this.settings.links = loadArticleLinks(data.links);
-    this.addSettingTab(new BearSettings(this));
+    const settingsTab = new BearSettings(this);
+    this.addSettingTab(settingsTab);
     this.addCommand({
       id: "publish",
       name: strings.publishCurrent,
@@ -264,6 +265,7 @@ export default class BearPublisher extends Plugin {
               const root = blog.root;
               if (containsPath(old, root)) {
                 blog.root = file.path + root.slice(old.length);
+                settingsTab.updateFolderLabel(blog);
                 changed = true;
               }
             }
@@ -1010,6 +1012,11 @@ class BearSettings extends PluginSettingTab {
       definition.render(setting);
     }
   }
+  updateFolderLabel(blog: BlogProfile) {
+    const selector = `[data-bear-blog-folder="${blog.subdomain}"]`;
+    this.containerEl?.querySelectorAll<HTMLElement>(selector).forEach(label => label.setText(blog.root));
+  }
+
   private refreshSettings() {
     if (requireApiVersion("1.13.0")) this.update();
     else this.renderLegacySettings();
@@ -1037,8 +1044,11 @@ class BearSettings extends PluginSettingTab {
     key.setAttribute("aria-describedby", hint.id);
     const folderRow = form.createDiv({ cls: "bear-folder-row" });
     const folder = folderRow.createEl("label", { text: strings.folderName }).createEl("input", {
-      type: "text", placeholder: owner.settings.blogs.length ? "Bear Blog/writer" : "Blog",
+      type: "text", placeholder: strings.sameAsDomain,
     });
+    domain.oninput = () => {
+      folder.placeholder = blogDomain(domain.value) || strings.sameAsDomain;
+    };
     folderRow.createEl("button", { text: strings.chooseFolder, type: "button" }).onclick =
       () => chooseFolder(this.app, path => { folder.value = path; });
     const actions = form.createDiv({ cls: "bear-form-actions" });
@@ -1059,8 +1069,7 @@ class BearSettings extends PluginSettingTab {
         try {
           const name = blogDomain(domain.value);
           if (!name) throw Error(strings.enterSubdomain);
-          const root = folder.value.trim() ||
-            (owner.settings.blogs.length ? "Bear Blog/" + name : "Blog");
+          const root = folder.value.trim() || name;
           if (!validRoot(root)) throw Error(strings.invalidFolder);
           if (
             owner.settings.blogs.some(
@@ -1105,6 +1114,7 @@ class BearSettings extends PluginSettingTab {
     const status = row.createDiv({ cls: "bear-key-state" });
     status.createSpan({ text: strings.apiKey });
     status.createEl("strong", { text: hasKey ? strings.keyStored : strings.keyMissing });
+    status.createEl("code", { text: blog.secretName, cls: "bear-key-name" });
     const buttons = row.createDiv({ cls: "bear-form-actions" });
     const test = buttons.createEl("button", { type: "button", text: strings.testConnection });
     test.disabled = !hasKey;
@@ -1161,7 +1171,9 @@ class BearSettings extends PluginSettingTab {
     const row = containerEl.createDiv({ cls: "bear-folder-row" });
     const location = row.createDiv({ cls: "bear-current-folder" });
     location.createSpan({ text: strings.folderName });
-    location.createEl("strong", { text: blog.root });
+    location.createEl("strong", {
+      text: blog.root, attr: { "data-bear-blog-folder": blog.subdomain },
+    });
     const select = row.createEl("button", {
       text: strings.chooseFolder,
     });

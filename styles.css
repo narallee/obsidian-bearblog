@@ -77,6 +77,13 @@
 .bear-blog-actions {
   margin-block-start: var(--size-4-3);
 }
+.bear-key-name {
+  justify-self: start;
+  max-width: 100%;
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .bear-current-folder strong {
   overflow-wrap: anywhere;
 }

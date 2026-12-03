@@ -6,9 +6,9 @@ English · [简体中文](README.zh-CN.md)
 
 Bear Blog offers API access for upgraded blogs. Sign in, select the blog you want to connect, and open **Settings → API**. Generate a key, then copy the **API URL** and **API key**. [Sign in to Bear Blog](https://bearblog.dev/accounts/login/) · [API documentation](https://docs.bearblog.dev/api/)
 
-In Obsidian, open **Settings → Bear Blog Publisher** and enter the URL and key. Choose a folder for your posts and click **Connect blog**. The first blog uses `Blog` in your vault by default.
+In Obsidian, open **Settings → Bear Blog Publisher** and enter the URL and key. Click **Connect blog** to use your Bear subdomain as a folder at the top of the vault (for example, `testapi/`), or choose your own folder first. Moving or renaming that folder in Obsidian also updates its path in the plugin settings.
 
-The API key is stored in the Obsidian keychain. The plugin saves its keychain entry name in its settings. Use **Test connection** to check the saved key. To replace it, choose **Change key**, enter the new API key, then click **Verify and save**.
+The API key is stored in the Obsidian keychain. The plugin saves the entry name in its settings and shows it under **API key**. Use **Test connection** to check the saved key. To replace it, choose **Change key**, enter the new API key, then click **Verify and save**.
 
 ## Import existing posts
 

@@ -6,9 +6,9 @@
 
 Bear Blog 仅向已升级的博客开放 API。登录后台并选择博客，在 **Settings → API** 生成密钥，复制 **API URL** 和 **API key**。[登录 Bear Blog](https://bearblog.dev/accounts/login/) · [官方 API 文档](https://docs.bearblog.dev/api/)
 
-在 Obsidian 中打开「设置 → Bear Blog Publisher」，填入「API 地址」和「API 密钥」，选择文章的存放目录，然后点击「连接博客」。第一个博客默认使用笔记库中的 `Blog` 文件夹。
+在 Obsidian 中打开「设置 → Bear Blog Publisher」，填入「API 地址」和「API 密钥」，然后点击「连接博客」。默认在笔记库顶层使用与博客子域名同名的文件夹，例如 `testapi/`。也可以在连接前选择其他目录。在 Obsidian 里移动或重命名博客文件夹后，设置中的目录会随之更新。
 
-API 密钥保存在 Obsidian 钥匙串中。插件配置里只保存它在钥匙串中的名称。点击「测试连接」可以检查已保存的密钥。更换时，点「更换密钥」，填入新密钥，再点「验证并保存」。
+API 密钥保存在 Obsidian 钥匙串中。插件配置只记录条目名，你可以在「API 密钥」下方看到它。点击「测试连接」可以检查已保存的密钥。更换时，点「更换密钥」，填入新密钥，再点「验证并保存」。
 
 ## 导入已有文章
 
