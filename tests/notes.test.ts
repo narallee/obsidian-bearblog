@@ -75,3 +75,19 @@ test("publication status follows the outgoing note fields and the images it uses
   cover.stat.mtime--;
   assert.equal(await revision(), original);
 });
+
+test("an imported CRLF post stays current in the LF editor with a 0.4.0 or newer baseline", async () => {
+  const image = { path: "Blog/photo.webp", stat: { mtime: 100, size: 256 } };
+  const lf = "First\n\n![photo](photo.webp)";
+  const crlf = lf.replaceAll("\n", "\r\n");
+  const revision = (text: string, previous?: string) =>
+    publicationRevision(noteFields({ title: "Recipe" }, "Recipe", text), () => image, previous);
+  const legacy = "20a2fa33a813cb8613d66228be22df748f06ba870bcd482175a5d279ddad31b0";
+  const baseline = await revision(crlf);
+  assert.equal(await revision(lf), baseline);
+  assert.equal(await revision(lf, legacy), legacy);
+  assert.notEqual(await revision(lf + "!", legacy), legacy);
+  image.stat.mtime++;
+  assert.notEqual(await revision(lf, legacy), legacy);
+  assert.notEqual(await revision(lf, baseline), baseline);
+});

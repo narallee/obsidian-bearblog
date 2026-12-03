@@ -39,6 +39,7 @@ import {
   storeAttachments,
   preparePublication,
   readNote,
+  resolveNoteImage,
 } from "./posts";
 import { type Properties, imageCache, imageMime, noteFields, publicationRevision } from "./notes";
 import { confirmAction, confirmDeletion, message } from "./ui";
@@ -52,6 +53,16 @@ import {
   chooseManuscript,
   reviewImport,
 } from "./workspace";
+
+type WebsiteCheck = {
+  file: TFile;
+  blog: BlogProfile;
+  uid: string;
+  baseline: string;
+  status?: "changed" | "unavailable" | "offline";
+  checking?: boolean;
+  timer?: number;
+};
 
 export default class BearPublisher extends Plugin {
   settings = {
@@ -67,11 +78,14 @@ export default class BearPublisher extends Plugin {
     synced: string;
     clean: boolean;
   }>();
+  private website?: WebsiteCheck;
   private actions = new Map<MarkdownView, {
     file: TFile;
     uid?: string;
     blog?: BlogProfile;
     clean: boolean;
+    websiteStatus?: WebsiteCheck["status"];
+    watch?: WebsiteCheck;
     buttons: HTMLElement[];
   }>();
 
@@ -201,7 +215,7 @@ export default class BearPublisher extends Plugin {
               item
                 .setTitle(strings.importPost)
                 .setIcon("download")
-                .onClick(() => this.openImport(blog, file.path)),
+                .onClick(() => this.perform(async () => this.openImport(blog, file.path))),
             );
           } else if (file instanceof TFile) {
             this.addArticleActions(menu, file);
@@ -219,6 +233,8 @@ export default class BearPublisher extends Plugin {
       this.registerEvent(
         workspace.on("file-open", () => this.refreshActions()),
       );
+      this.registerEvent(workspace.on("active-leaf-change", () => this.refreshActions()));
+      this.registerDomEvent(document, "visibilitychange", () => this.refreshActions());
       const refreshAfterEdit = debounce(() => this.refreshActions(), 120, true);
       this.register(() => refreshAfterEdit.cancel());
       this.registerEvent(workspace.on("editor-change", refreshAfterEdit));
@@ -268,6 +284,7 @@ export default class BearPublisher extends Plugin {
     });
   }
   onunload() {
+    this.stopWebsiteCheck();
     this.revisions = new WeakMap();
     for (const { buttons } of this.actions.values())
       buttons.forEach((button) => button.remove());
@@ -347,6 +364,7 @@ export default class BearPublisher extends Plugin {
     );
     const api = this.api(blog),
       post = await api.getPost(uid);
+    if (!post.publish) throw Error(strings.notPublished);
     const { vault } = this.app;
     const root = blog.root;
     const link = this.settings.links.find(
@@ -395,7 +413,7 @@ export default class BearPublisher extends Plugin {
               ? local.props.meta_image
               : "";
           const clean = revision
-            ? revision === await this.noteRevision(file, local)
+            ? revision === await this.noteRevision(file, local, revision)
             : link?.syncedMtime === file.stat.mtime;
           const result = await importImages(
             this.app,
@@ -452,7 +470,7 @@ export default class BearPublisher extends Plugin {
             post.published_date ? new Date(post.published_date) : new Date(),
           ));
     await this.ensureFolder(folder);
-    const props = { ...local?.props, ...remoteProperties(post) };
+    const props = remoteProperties(post, local?.props);
     const result = images
       ? await importImages(this.app, api, post, folder, props)
       : { content: post.content, failed: 0 };
@@ -536,15 +554,13 @@ export default class BearPublisher extends Plugin {
     }
     return link;
   }
-  private revisionForFields(file: TFile, fields: ReturnType<typeof noteFields>) {
-    return publicationRevision(fields, (path) =>
-      this.app.metadataCache.getFirstLinkpathDest(path, file.path),
-    );
+  private revisionForFields(file: TFile, fields: ReturnType<typeof noteFields>, previous?: string) {
+    return publicationRevision(fields, (path) => resolveNoteImage(this.app, file, path), previous);
   }
-  private async noteRevision(file: TFile, note: ReturnType<typeof readNote>) {
+  private async noteRevision(file: TFile, note: ReturnType<typeof readNote>, previous?: string) {
     // Imported manuscripts can include local properties that are invalid for publication.
     try {
-      return await this.revisionForFields(file, noteFields(note.props, file.basename, note.content));
+      return await this.revisionForFields(file, noteFields(note.props, file.basename, note.content), previous);
     } catch {
       return undefined;
     }
@@ -578,7 +594,7 @@ export default class BearPublisher extends Plugin {
     this.revisions.set(file, entry);
     const compare = async () => {
       const note = readNote(text ?? await this.app.vault.cachedRead(file));
-      return synced === await this.noteRevision(file, note);
+      return synced === await this.noteRevision(file, note, synced);
     };
     void compare().catch(() => false).then((clean) => {
       if (this.revisions.get(file) !== entry || entry.clean === clean) return;
@@ -587,6 +603,55 @@ export default class BearPublisher extends Plugin {
     });
     return entry.clean;
   }
+  private stopWebsiteCheck() {
+    window.clearTimeout(this.website?.timer);
+    this.website = undefined;
+  }
+  private watchActivePost() {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const file = view?.file;
+    if (!view || !file || view.containerEl.ownerDocument.hidden) {
+      this.stopWebsiteCheck();
+      return;
+    }
+    const props = this.properties(file);
+    const previous = this.website;
+    if (
+      previous?.file === file && previous.uid === props.bear_uid &&
+      previous.baseline === props.bear_last_modified && previous.blog.subdomain === props.bear_blog &&
+      this.settings.blogs.includes(previous.blog) && props.publish === true
+    ) return;
+    this.stopWebsiteCheck();
+    if (typeof props.bear_last_modified !== "string" || props.publish !== true) return;
+    const link = this.localLink(file, props);
+    if (!link?.published || link.pending) return;
+    const blog = this.settings.blogs.find(profile => profile.subdomain === link.domain);
+    if (!blog) return;
+    this.website = { file, blog, uid: link.uid, baseline: props.bear_last_modified };
+    void this.checkWebsite(this.website);
+  }
+  private async checkWebsite(watch: WebsiteCheck) {
+    if (watch !== this.website || watch.checking) return;
+    window.clearTimeout(watch.timer);
+    watch.checking = true;
+    try {
+      const post = await this.api(watch.blog).getPost(watch.uid);
+      if (!post.publish) watch.status = "unavailable";
+      else if (!post.last_modified) watch.status = "offline";
+      else watch.status = post.last_modified === watch.baseline ? undefined : "changed";
+    } catch (error) {
+      watch.status = error instanceof BearHttpError && error.status === 404 ? "unavailable" : "offline";
+    } finally {
+      watch.checking = false;
+    }
+    if (this.website !== watch) return;
+    this.refreshActions();
+    if (this.website !== watch) return;
+    watch.timer = window.setTimeout(() => {
+      this.watchActivePost();
+      if (this.website === watch) void this.checkWebsite(watch);
+    }, 5 * 60_000);
+  }
   private articleActions(file: TFile) {
     const link = this.localLink(file);
     const uid = link?.published ? link.uid : undefined;
@@ -594,12 +659,30 @@ export default class BearPublisher extends Plugin {
       ? this.settings.blogs.find((profile) => profile.subdomain === link?.domain)
       : undefined;
     const clean = !!link?.published && this.isUpToDate(file, link);
-    const primary = clean
+    const localAction = clean
       ? { icon: "check", title: strings.upToDate, label: strings.upToDate }
       : uid
         ? { icon: "refresh-cw", title: strings.updateCurrent, label: strings.updateShort }
         : { icon: "send", title: strings.publishCurrent, label: strings.publishShort };
-    const items = [{ ...primary, disabled: clean, run: () => this.publish(file) }];
+    const watch = this.website?.file === file ? this.website : undefined;
+    const websiteStatus = watch?.status;
+    const items = [{ ...localAction, disabled: clean, run: () => this.publish(file) }];
+    if (watch && websiteStatus === "changed") {
+      if (clean) items.pop();
+      items.unshift({
+        icon: "git-compare-arrows", title: strings.reviewImport, label: strings.reviewImport,
+        disabled: false, run: async () => {
+          const downloadImages = this.properties(file).bear_media_blog === watch.blog.subdomain;
+          await this.importPost(watch.blog, watch.uid, downloadImages);
+        },
+      });
+    } else if (watch && (websiteStatus === "unavailable" || (websiteStatus === "offline" && clean))) {
+      items[0] = {
+        icon: "cloud-off", title: strings.retryWebsiteCheck,
+        label: websiteStatus === "offline" ? strings.unverified : strings.websiteUnavailable,
+        disabled: false, run: () => this.checkWebsite(watch),
+      };
+    }
     if (uid && blog)
       items.push({
         disabled: false,
@@ -608,7 +691,7 @@ export default class BearPublisher extends Plugin {
         label: strings.deleteItem,
         run: () => this.removePublishedNote(blog, uid, file),
       });
-    return { uid, blog, clean, items };
+    return { uid, blog, clean, watch, websiteStatus, items };
   }
   private addArticleActions(menu: Menu, file: TFile) {
     if (
@@ -627,6 +710,7 @@ export default class BearPublisher extends Plugin {
       );
   }
   refreshActions() {
+    this.watchActivePost();
     const active = new Set<MarkdownView>();
     this.app.workspace.iterateAllLeaves((leaf) => {
       const view = leaf.view;
@@ -635,13 +719,14 @@ export default class BearPublisher extends Plugin {
       if (!file || this.isTemplate(file.path)) return;
 
       active.add(view);
-      const { uid, blog, clean, items } = this.articleActions(file);
+      const { uid, blog, clean, watch, websiteStatus, items } = this.articleActions(file);
       const previous = this.actions.get(view);
       if (
         previous?.file === file &&
         previous.uid === uid &&
         previous.blog === blog &&
         previous.clean === clean &&
+        previous.watch === watch && previous.websiteStatus === websiteStatus &&
         previous.buttons.every((button) => button.isConnected)
       )
         return;
@@ -660,7 +745,7 @@ export default class BearPublisher extends Plugin {
         button.createSpan({ text: action.label });
         return button;
       });
-      this.actions.set(view, { file, uid, blog, clean, buttons });
+      this.actions.set(view, { file, uid, blog, clean, watch, websiteStatus, buttons });
     });
     for (const [view, { buttons }] of this.actions)
       if (!active.has(view)) {
@@ -686,7 +771,7 @@ export default class BearPublisher extends Plugin {
       { props, content } = readNote(await this.app.vault.read(file));
     const link = this.localLink(file, props, profile.subdomain);
     const localFields = noteFields(props, file.basename, content);
-    const revision = await this.revisionForFields(file, localFields);
+    const revision = await this.revisionForFields(file, localFields, link?.syncedRevision);
     if (link?.published && !link.pending && link.syncedRevision === revision) return;
     let previous: PostSummary | undefined;
     if (link) {
@@ -904,6 +989,7 @@ class BearSettings extends PluginSettingTab {
     else rows.push({
       name: strings.addBlog,
       render: (setting) => {
+        setting.settingEl.addClass("bear-add-blog");
         setting.addButton((button) => button.setButtonText(strings.addBlog).onClick(() => {
           this.adding = true;
           this.refreshSettings();
@@ -932,58 +1018,42 @@ class BearSettings extends PluginSettingTab {
     const { owner } = this;
     containerEl.addClass("bear-settings");
     const form = containerEl.createEl("form", { cls: "bear-connection" });
-    const domain = form
+    const fields = form.createDiv({ cls: "bear-credentials" });
+    const domain = blog ? undefined : fields
       .createEl("label", { text: strings.subdomain })
       .createEl("input", {
-        type: "text",
-        placeholder: "https://bearblog.dev/writer/api/v1/",
-        attr: { required: "true" },
+        type: "text", placeholder: apiEndpoint("writer"),
+        attr: { required: "true", spellcheck: "false" },
       });
-    domain.value = blog?.subdomain ? apiEndpoint(blog.subdomain) : "";
-    domain.readOnly = !!blog?.subdomain;
-    const key = form
-      .createEl("label", { text: strings.apiKey })
-      .createEl("input", {
-        type: "password",
-        attr: { autocomplete: "off", required: "true", spellcheck: "false" },
-      });
-    key.value = blog
-      ? (this.app.secretStorage.getSecret(blog.secretName) ?? "")
-      : "";
-    const submit = form.createEl("button", {
-      text: blog ? strings.testConnection : strings.connectBlog,
-      type: "submit",
+    const key = fields.createEl("label", { text: strings.apiKey }).createEl("input", {
+      type: "password", attr: { autocomplete: "off", required: "true", spellcheck: "false" },
     });
-    const folder = blog
-      ? undefined
-      : form
-          .createEl("label", {
-            text: strings.folderName,
-            cls: "bear-folder-name",
-          })
-          .createEl("input", {
-            type: "text",
-            placeholder: owner.settings.blogs.length
-              ? "Bear Blog/writer"
-              : "Blog",
-          });
-    if (folder) {
-      const browse = form.createEl("button", {
-        text: strings.chooseFolder,
-        type: "button",
-        cls: "bear-pick-folder",
-      });
-      browse.onclick = () =>
-        chooseFolder(this.app, (path) => {
-          folder.value = path;
-        });
+    key.value = blog ? (this.app.secretStorage.getSecret(blog.secretName) ?? "") : "";
+    const folderRow = blog ? undefined : form.createDiv({ cls: "bear-folder-row" });
+    const folder = folderRow?.createEl("label", { text: strings.folderName }).createEl("input", {
+      type: "text", placeholder: owner.settings.blogs.length ? "Bear Blog/writer" : "Blog",
+    });
+    if (folderRow && folder) {
+      folderRow.createEl("button", { text: strings.chooseFolder, type: "button" }).onclick =
+        () => chooseFolder(this.app, path => { folder.value = path; });
     }
+    const actions = blog ? fields : form.createDiv({ cls: "bear-form-actions" });
+    if (!blog && owner.settings.blogs.length) {
+      actions.createEl("button", { text: strings.cancel, type: "button" }).onclick = () => {
+        this.adding = false;
+        this.refreshSettings();
+      };
+    }
+    const submit = actions.createEl("button", {
+      text: blog ? strings.testConnection : strings.connectBlog,
+      cls: blog ? "" : "mod-cta", type: "submit",
+    });
     form.onsubmit = (e) => {
       e.preventDefault();
       owner.perform(async () => {
         submit.disabled = true;
         try {
-          const name = blogDomain(domain.value);
+          const name = blog?.subdomain ?? blogDomain(domain?.value ?? "");
           if (!name) throw Error(strings.enterSubdomain);
           const root = blog
             ? blog.root
@@ -1020,22 +1090,12 @@ class BearSettings extends PluginSettingTab {
         }
       });
     };
-    if (!blog && owner.settings.blogs.length) {
-      const cancel = form.createEl("button", {
-        text: strings.cancel,
-        type: "button",
-      });
-      cancel.onclick = () => {
-        this.adding = false;
-        this.refreshSettings();
-      };
-    }
     if (blog) {
-      const info = containerEl.createDiv({ cls: "bear-blog-location" });
-      const location = info.createDiv({ cls: "bear-current-folder" });
+      const row = containerEl.createDiv({ cls: "bear-folder-row" });
+      const location = row.createDiv({ cls: "bear-current-folder" });
       location.createSpan({ text: strings.folderName });
       location.createEl("strong", { text: blog.root });
-      const select = info.createEl("button", {
+      const select = row.createEl("button", {
         text: strings.chooseFolder,
       });
       select.onclick = () =>
@@ -1055,10 +1115,11 @@ class BearSettings extends PluginSettingTab {
             this.refreshSettings();
           }),
         );
+      const info = containerEl.createDiv({ cls: "bear-blog-actions" });
       const importButton = info.createEl("button", {
         text: strings.importPost,
       });
-      importButton.onclick = () => owner.openImport(blog);
+      importButton.onclick = () => owner.perform(async () => owner.openImport(blog));
       const template = info.createEl("button", { text: strings.template });
       template.onclick = () =>
         owner.perform(async () => {

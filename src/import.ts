@@ -5,8 +5,8 @@ import { imageCache, rewriteImages } from "./notes";
 import type { Properties } from "./notes";
 import { attachmentPath } from "./posts";
 
-export function remoteProperties(post: Post): Properties {
-  const props: Properties = {};
+export function remoteProperties(post: Post, local?: Properties): Properties {
+  const props = { ...local };
   for (const key of [
     "title",
     ...postTextFields,
@@ -14,8 +14,10 @@ export function remoteProperties(post: Post): Properties {
     "is_page",
     "discoverable",
     "published_date",
-  ] as const)
-    if (post[key] !== undefined) props[key] = post[key];
+  ] as const) {
+    if (post[key] === undefined) delete props[key];
+    else props[key] = post[key];
+  }
   return props;
 }
 

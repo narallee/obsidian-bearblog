@@ -18,6 +18,8 @@ If you edit a post in the Bear Blog dashboard, import it again to compare the we
 
 Open an existing note, or right-click the blog folder and choose **New post**. When the post is ready, click **Publish** at the top right of the note to publish it with its images.
 
-After publication, the note shows **Up to date**. Editing the title or body, or replacing a local image, changes the button to **Update**. Click it to publish your edits to the same post.
+After import or publication, the note shows **Up to date**. Editing a publishable field or the body, or replacing a local image, changes the button to **Update**.
+
+When you open a published note, the plugin checks its website version. It checks again every five minutes while that note is active and visible. If the website copy has changed, click **Review website changes** to compare the two versions. Your note is only replaced when you choose **Apply website version**.
 
 To take a post down, right-click its note, choose **Delete from Bear Blog**, and confirm. The manuscript and its images stay in your vault.

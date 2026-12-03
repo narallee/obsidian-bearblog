@@ -11,6 +11,12 @@ export function readNote(text: string) {
   if (!isObject(props)) throw new Error(strings.invalidProperties);
   return { props, content: text.slice(info.contentStart) };
 }
+export function resolveNoteImage(app: App, file: TFile, path: string) {
+  // A downloaded sibling already exists in the vault before the link index catches up.
+  const folder = file.parent?.path;
+  return app.vault.getFileByPath(folder && folder !== "/" ? folder + "/" + path : path)
+    ?? app.metadataCache.getFirstLinkpathDest(path, file.path);
+}
 export async function preparePublication(
   app: App,
   api: BearApi,
@@ -31,7 +37,7 @@ export async function preparePublication(
   const upload = async (path: string) => {
     const mime = imageMime(path);
     if (!mime) return;
-    const attachment = app.metadataCache.getFirstLinkpathDest(path, file.path);
+    const attachment = resolveNoteImage(app, file, path);
     if (!attachment) throw new Error(strings.missingImage(path));
     const { mtime, size } = attachment.stat;
     const cached = cache.get(attachment.path);

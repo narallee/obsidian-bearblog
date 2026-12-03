@@ -99,6 +99,7 @@ export function imageMime(path: string) {
 export async function publicationRevision(
   fields: ReturnType<typeof noteFields>,
   resolveImage: (path: string) => { path: string; stat: { mtime: number; size: number } } | null,
+  previous?: string,
 ) {
   const content = fields.content ?? "";
   const paths = new Set<string>();
@@ -108,15 +109,28 @@ export async function publicationRevision(
   }
   const cover = fields.meta_image && coverPath(fields.meta_image);
   if (cover) paths.add(cover);
-  const images = [];
+  const images: ([string, number, number] | null)[] = [];
   for (const path of paths) {
     if (!imageMime(path)) continue;
     const image = resolveImage(path);
     images.push(image ? [image.path, image.stat.mtime, image.stat.size] : null);
   }
-  const bytes = new TextEncoder().encode(JSON.stringify([fields, images]));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const hash = async (body: string) => {
+    const bytes = new TextEncoder().encode(JSON.stringify([{ ...fields, content: body }, images]));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  };
+  const lf = content.replace(/\r\n/g, "\n");
+  const digest = await hash(lf);
+  // Unprefixed revisions could be hashed with either the website's
+  // CRLF or the editor's LF. Recognize either saved digest without a reimport.
+  if (previous && !previous.includes(":")) {
+    if (previous === digest) return previous;
+    if (content !== lf && previous === await hash(content)) return previous;
+    const crlf = lf.replace(/\n/g, "\r\n");
+    if (crlf !== lf && crlf !== content && previous === await hash(crlf)) return previous;
+  }
+  return "lf:" + digest;
 }
 
 export async function rewriteImages(
