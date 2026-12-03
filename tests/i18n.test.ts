@@ -4,17 +4,19 @@ import { strings, setLanguage } from "../src/i18n.ts";
 import { BearApi } from "../src/api.ts";
 
 test("localizes commands, settings and generated messages using Obsidian locale codes", () => {
-  for (const [locale, button, previous] of [
-    ["en", "Test connection", "Previous page"],
-    ["zh", "测试连接", "上一页"],
-    ["zh_CN", "测试连接", "上一页"],
-    ["zh-TW", "測試連線", "上一頁"],
-    ["zh-Hant-HK", "測試連線", "上一頁"],
-    ["fr", "Test connection", "Previous page"],
+  for (const [locale, button, previous, apiUrl, apiKey] of [
+    ["en", "Test connection", "Previous page", "API URL", "API key"],
+    ["zh", "测试连接", "上一页", "API 地址", "API 密钥"],
+    ["zh_CN", "测试连接", "上一页", "API 地址", "API 密钥"],
+    ["zh-TW", "測試連線", "上一頁", "API 網址", "API 金鑰"],
+    ["zh-Hant-HK", "測試連線", "上一頁", "API 網址", "API 金鑰"],
+    ["fr", "Test connection", "Previous page", "API URL", "API key"],
   ]) {
     setLanguage(locale);
     assert.equal(strings.testConnection, button);
     assert.equal(strings.previousPage, previous);
+    assert.equal(strings.apiUrl, apiUrl);
+    assert.equal(strings.apiKey, apiKey);
     for (const label of [strings.importPost, strings.publishCurrent, strings.updateCurrent, strings.deletePublished])
       assert.ok(label.includes("Bear Blog"), label);
     assert.ok(strings.connected("My blog").includes("My blog"));
