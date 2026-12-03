@@ -1,8 +1,26 @@
 import { strings } from "./i18n.ts";
 import { isObject, postTextFields } from "./api.ts";
-import type { PostFields } from "./api.ts";
+import type { Blog, PostFields } from "./api.ts";
 
 export type Properties = Record<string, unknown>;
+
+export type HomeFields = { title: string; favicon: string; content: string };
+export const homeProperties = ["title", "favicon"] as const;
+
+export function blogHomeFields(blog: Blog): HomeFields {
+  return { title: blog.title ?? "", favicon: blog.favicon ?? "", content: blog.content ?? "" };
+}
+
+export function noteHomeFields(props: Properties, content: string, website = blogHomeFields({})): HomeFields {
+  const fields = { ...website, content };
+  for (const key of homeProperties) {
+    if (!(key in props)) continue;
+    const value = props[key] ?? "";
+    if (typeof value !== "string") throw Error(strings.textRequired(key));
+    fields[key] = value;
+  }
+  return fields;
+}
 
 function dateWithZone(value: unknown) {
   if (typeof value !== "string") throw new Error(strings.dateWithZone);

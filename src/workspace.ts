@@ -105,36 +105,57 @@ export function chooseManuscript(app: App, files: TFile[]) {
   });
 }
 
-export function reviewVersions(
+export async function reviewVersions(
   app: App, path: string,
   local: { props: Properties; content: string }, remote: { props: Properties; content: string },
   fields: readonly string[],
 ) {
+  const { compareText, renderComparison } = await import("./comparison");
   const changed = fields.filter(key =>
     JSON.stringify(local.props[key] ?? "") !== JSON.stringify(remote.props[key] ?? ""),
   );
+  const yaml = (props: Properties) => stringifyYaml(
+    Object.fromEntries(changed.map(key => [key, props[key] ?? null])),
+  ).trimEnd();
+  const properties = changed.length ? compareText(yaml(local.props), yaml(remote.props)) : null;
+  const body = compareText(local.content, remote.content);
   return new Promise<"local" | "website" | undefined>((resolve) => {
     class Review extends Modal {
       onOpen() {
+        this.modalEl.addClass("bear-review");
         this.setTitle(strings.reviewImport);
         this.contentEl.createDiv({ text: path, cls: "bear-blog-host" });
-        const versions = this.contentEl.createDiv({ cls: "bear-versions" });
-        for (const [label, note] of [
-          [strings.localVersion, local], [strings.websiteVersion, remote],
+        const form = this.contentEl.createEl("form");
+        const versions = form.createDiv({ cls: "bear-versions",
+          attr: { role: "radiogroup", "aria-label": strings.reviewImport } });
+        let selected: "local" | "website" | undefined;
+        for (const [label, side] of [
+          [strings.localVersion, "local"], [strings.websiteVersion, "website"],
         ] as const) {
-          const section = versions.createDiv();
-          section.createEl("strong", { text: label });
-          const preview = section.createDiv({ cls: "bear-version-preview" });
-          if (changed.length) {
-            const props = Object.fromEntries(changed.map(key => [key, note.props[key] ?? null]));
-            preview.createEl("pre", { text: stringifyYaml(props).trimEnd() });
-          }
-          preview.createEl("pre", { text: note.content });
+          const option = versions.createEl("label", { cls: "bear-version-option" });
+          const radio = option.createEl("input", { type: "radio",
+            attr: { name: "version", value: side, "aria-label": label } });
+          const card = option.createSpan({ cls: "bear-version-card" });
+          card.createEl("strong", { text: label, cls: "bear-version-heading" });
+          const preview = card.createSpan({ cls: "bear-version-preview" });
+          if (properties) renderComparison(preview.createSpan({ cls: "bear-diff-properties" }), properties[side]);
+          renderComparison(preview, body[side]);
+          radio.onchange = () => {
+            selected = side;
+            update.disabled = false;
+          };
         }
-        const buttons = this.contentEl.createDiv({ cls: "bear-modal-footer" });
-        action(buttons, strings.cancel, () => this.close()).focus();
-        action(buttons, strings.publishLocal, () => { resolve("local"); this.close(); });
-        action(buttons, strings.useWebsite, () => { resolve("website"); this.close(); }, "mod-cta");
+        const buttons = form.createDiv({ cls: "bear-modal-footer" });
+        const cancel = action(buttons, strings.cancel, () => this.close());
+        const update = buttons.createEl("button", { text: strings.updateShort, attr: { type: "submit" }, cls: "mod-cta" });
+        update.disabled = true;
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          if (!selected) return;
+          resolve(selected);
+          this.close();
+        };
+        cancel.focus();
       }
       onClose() { resolve(undefined); }
     }

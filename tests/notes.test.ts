@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { noteFields, publicationRevision, rewriteImages } from "../src/notes.ts";
+import { blogHomeFields, noteFields, noteHomeFields, publicationRevision, rewriteImages } from "../src/notes.ts";
+
+test("the home status compares the same title, favicon and Markdown as home sync", async () => {
+  const remote = blogHomeFields({ title: "Home", favicon: "🌿", content: "Hello\r\nworld", nav: "/posts/" });
+  const revision = (fields: typeof remote) => publicationRevision(fields, () => null);
+  const baseline = await revision(remote);
+  assert.equal(await revision(noteHomeFields({ tags: ["local"] }, "Hello\nworld", remote)), baseline);
+  for (const key of ["title", "favicon", "content"] as const) {
+    assert.notEqual(await revision({ ...remote, [key]: "" }), baseline);
+  }
+});
 
 test("note properties only contribute API fields with their original types", () => {
   assert.deepEqual(

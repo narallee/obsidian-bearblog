@@ -1,31 +1,14 @@
 import { type App, Notice, type TFile } from "obsidian";
-import type { BearApi, Blog } from "./api";
+import type { BearApi } from "./api";
 import { strings } from "./i18n";
 import { documentText, importImages } from "./import";
-import { imageCache, publicationRevision, type Properties } from "./notes";
+import { blogHomeFields, noteHomeFields, homeProperties, type HomeFields, imageCache, publicationRevision, type Properties } from "./notes";
 import { prepareImages, readNote, resolveNoteImage } from "./posts";
 import type { HomeLink } from "./profiles";
 import { reviewVersions } from "./workspace";
 
-const homeProperties = ["title", "favicon"] as const;
 const legacyProperties = ["bear_home", "bear_blog", "bear_home_revision", "bear_media_blog", "bear_media"];
-type HomeFields = { title: string; favicon: string; content: string };
 type HomeAction = "import" | "update" | "migrate";
-
-function websiteFields(blog: Blog): HomeFields {
-  return { title: blog.title ?? "", favicon: blog.favicon ?? "", content: blog.content ?? "" };
-}
-
-function noteFields(props: Properties, content: string, website: HomeFields): HomeFields {
-  const fields = { ...website, content };
-  for (const key of homeProperties) {
-    if (!(key in props)) continue;
-    const value = props[key] ?? "";
-    if (typeof value !== "string") throw Error(strings.textRequired(key));
-    fields[key] = value;
-  }
-  return fields;
-}
 
 async function legacyRevision(body: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.replace(/\r\n/g, "\n")));
@@ -40,8 +23,8 @@ export async function syncHome(
   const note = readNote(original);
   const legacy = note.props.bear_home === true && note.props.bear_blog === api.subdomain;
   if (action === "migrate" && !legacy) return file ?? undefined;
-  const website = websiteFields(await api.getBlog());
-  const local = noteFields(note.props, note.content, website);
+  const website = blogHomeFields(await api.getBlog());
+  const local = noteHomeFields(note.props, note.content, website);
   const resolveImage = (path: string) => file ? resolveNoteImage(app, file, path) : null;
   const remoteRevision = await publicationRevision(website, () => null);
   const localRevision = await publicationRevision(local, resolveImage);
@@ -91,7 +74,7 @@ export async function syncHome(
       if (fields[key] !== website[key]) patch[key] = fields[key];
     }
     const saved = Object.keys(patch).length ? { ...fields, ...await api.updateBlog(patch) } : website;
-    const result = websiteFields(saved);
+    const result = blogHomeFields(saved);
     const localResult = { ...result, content: local.content };
     await write(localResult);
     home.remoteRevision = await publicationRevision(result, () => null);

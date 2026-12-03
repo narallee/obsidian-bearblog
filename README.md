@@ -14,7 +14,7 @@ Click **Import from Bear Blog** in the plugin settings. The first row shows the 
 
 Each post gets a folder for its note and images, such as `example/blog/Ramblings/Ramblings.md`. A section page lives directly in its section, such as `example/recipes/Recipes.md`. Blog images download beside the note by default. Importing a post again uses its existing note.
 
-The home page lives at the blog root, for example `example/example.md`. Edit the body, blog title (`title`), or icon (`favicon`), then click **Update home page** to sync your changes.
+The home page lives at the blog root, for example `example/example.md`. Edit the body, blog title (`title`), or icon (`favicon`), then click **Update** at the top right of the note to sync your changes. The plugin checks Bear Blog when you open the home note and every five minutes while it stays active. When both versions match, the button reads **Up to date**.
 
 ![Selected section page and recipe with their local paths in the import dialog](docs/images/import-tree-en.png)
 
@@ -28,7 +28,7 @@ New notes start as local drafts. **Publish** makes a post public immediately and
 
 After you publish or import a post, you can manage it from the top right of the note.
 
-- Click **Update** to bring edits from Bear Blog into your note. If both versions changed, compare the text and changed properties, then choose **Apply website version** or **Publish local version**. **Cancel** keeps both copies as they are. If you edited only the note, **Update** publishes those edits. Once the two match, the button reads **Up to date**.
-- **Delete** permanently removes the post from your blog after confirmation. Your local note and images stay in the vault. You can also right-click the note and choose **Delete from Bear Blog**.
+- Click **Update** to bring edits from Bear Blog into your note. If both versions changed, compare the highlights and select the version to use. Select **Local** and click **Update** to publish your note, or select **Bear Blog** and click **Update** to bring the blog version into Obsidian. **Cancel** keeps both copies as they are. If you edited only the note, **Update** publishes those edits. Once the two match, the button reads **Up to date**.
+- **Delete** removes the post from Bear Blog after confirmation. Your local note and images stay in the vault. You can also right-click the note and choose **Delete from Bear Blog**.
 
-![Update and Delete at the top right of a note](docs/images/note-actions-en.png)
+![An imported recipe with Up to date and Delete at the top right](docs/images/note-actions-en.png)

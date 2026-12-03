@@ -1,7 +1,7 @@
 import { build, context } from "esbuild";
 import { readFile } from "node:fs/promises";
 
-const bundledPackages = ["@lezer/markdown", "@lezer/common", "@lezer/highlight"];
+const bundledPackages = ["@lezer/markdown", "@lezer/common", "@lezer/highlight", "diff"];
 const notices = await Promise.all(
   bundledPackages.map(async (name) => {
     const license = await readFile(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), "utf8");

@@ -42,7 +42,7 @@ import {
   readNote,
   resolveNoteImage,
 } from "./posts";
-import { type Properties, imageCache, imageMime, noteFields, publicationRevision } from "./notes";
+import { blogHomeFields, noteHomeFields, type HomeFields, type Properties, imageCache, imageMime, noteFields, publicationRevision } from "./notes";
 import { confirmAction, confirmDeletion, message } from "./ui";
 import { PublishedPicker, SiteImportPicker } from "./picker";
 import { manuscriptPath, siteNotePath, sitePosts, type SitePost } from "./site";
@@ -58,9 +58,10 @@ import {
 type WebsiteCheck = {
   file: TFile;
   blog: BlogProfile;
-  uid: string;
+  uid?: string; // The blog home page has no post UID.
+  homeFields?: HomeFields;
   baseline: string;
-  status?: "changed" | "unavailable" | "offline";
+  status?: "current" | "changed" | "unavailable" | "offline";
   checking?: boolean;
   timer?: number;
 };
@@ -75,6 +76,7 @@ export default class BearPublisher extends Plugin {
   private busy = false;
   private revisions = new WeakMap<TFile, {
     text?: string;
+    homeFields?: HomeFields;
     path: string;
     mtime: number;
     synced: string;
@@ -143,12 +145,10 @@ export default class BearPublisher extends Plugin {
       name: strings.updateShort,
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
-        const link = file && this.localLink(file);
-        if (!file || !link?.published) return false;
-        const status = this.website?.file === file ? this.website.status : undefined;
-        if (status === "unavailable" || (status !== "changed" && this.isUpToDate(file, link))) return false;
-        if (!checking)
-          this.perform(() => this.exclusive(() => this.publish(file)));
+        if (!file) return false;
+        const primary = this.articleActions(file).items[0];
+        if (!primary || primary.disabled || primary.id !== "update") return false;
+        if (!checking) this.perform(() => this.exclusive(primary.run));
         return true;
       },
     });
@@ -409,10 +409,15 @@ export default class BearPublisher extends Plugin {
     const home = known ?? { domain: blog.subdomain, path: "" };
     home.path = file?.path ?? notePath(this.app, blog.root, title);
     const { syncHome } = await import("./home");
-    return syncHome(this.app, this.api(blog), home, file, action, images, () => {
+    const result = await syncHome(this.app, this.api(blog), home, file, action, images, () => {
       if (!known && !this.settings.homes.includes(home)) this.settings.homes.push(home);
       return this.persist();
     });
+    if (result && action !== "migrate" && this.website?.file === result) {
+      if (this.website.status !== "current" && this.website.baseline === home.remoteRevision) this.stopWebsiteCheck();
+      this.refreshActions();
+    }
+    return result;
   }
   private async importPost(
     blog: BlogProfile,
@@ -644,8 +649,9 @@ export default class BearPublisher extends Plugin {
       return undefined;
     }
   }
-  private isUpToDate(file: TFile, link: ArticleLink) {
-    if (!link.published || link.pending) return false;
+  private isUpToDate(file: TFile, link: ArticleLink | HomeLink, homeFields?: HomeFields) {
+    const post = "uid" in link ? link : undefined;
+    if (post && (!post.published || post.pending)) return false;
     const view = this.app.workspace.getLeavesOfType("markdown")
       .map((leaf) => leaf.view)
       .find((view): view is MarkdownView =>
@@ -653,8 +659,8 @@ export default class BearPublisher extends Plugin {
       );
     const text = view?.getViewData();
     const { path, stat: { mtime } } = file;
-    const synced = link.syncedRevision;
-    const saved = link.syncedMtime === mtime && (!view || text === view.data);
+    const synced = "uid" in link ? link.syncedRevision : link.localRevision;
+    const saved = post?.syncedMtime === mtime && (!view || text === view.data);
     if (!synced) {
       if (!saved) return false;
       const media = this.properties(file).bear_media;
@@ -666,14 +672,16 @@ export default class BearPublisher extends Plugin {
     }
     const cached = this.revisions.get(file);
     if (cached && cached.path === path && cached.mtime === mtime &&
-        cached.text === text && cached.synced === synced) return cached.clean;
+        cached.text === text && cached.synced === synced && cached.homeFields === homeFields) return cached.clean;
 
     // Keep the last known state visible while comparing a new editor snapshot.
-    const entry = { path, mtime, text, synced, clean: cached?.synced === synced ? cached.clean : saved };
+    const entry = { path, mtime, text, synced, homeFields, clean: cached?.synced === synced ? cached.clean : saved };
     this.revisions.set(file, entry);
     const compare = async () => {
       const note = readNote(text ?? await this.app.vault.cachedRead(file));
-      return synced === await this.noteRevision(file, note, synced);
+      if (post) return synced === await this.noteRevision(file, note, synced);
+      const fields = noteHomeFields(note.props, note.content, homeFields);
+      return synced === await this.revisionForFields(file, fields, synced);
     };
     void compare().catch(() => false).then((clean) => {
       if (this.revisions.get(file) !== entry || entry.clean === clean) return;
@@ -686,7 +694,7 @@ export default class BearPublisher extends Plugin {
     window.clearTimeout(this.website?.timer);
     this.website = undefined;
   }
-  private watchActivePost() {
+  private watchActiveFile() {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     const file = view?.file;
     if (!view || !file || view.containerEl.ownerDocument.hidden) {
@@ -694,19 +702,26 @@ export default class BearPublisher extends Plugin {
       return;
     }
     const props = this.properties(file);
+    const home = this.settings.homes.find(link => link.path === file.path);
+    const baseline = home ? home.remoteRevision : props.bear_last_modified;
+    const uid = home ? undefined : props.bear_uid;
+    const domain = home ? home.domain : props.bear_blog;
     const previous = this.website;
-    if (
-      previous?.file === file && previous.uid === props.bear_uid &&
-      previous.baseline === props.bear_last_modified && previous.blog.subdomain === props.bear_blog &&
-      this.settings.blogs.includes(previous.blog) && props.publish === true
-    ) return;
+    if (previous?.file === file && previous.uid === uid && previous.baseline === baseline &&
+        previous.blog.subdomain === domain && this.settings.blogs.includes(previous.blog) &&
+        (home || props.publish === true)) return;
     this.stopWebsiteCheck();
-    if (typeof props.bear_last_modified !== "string" || props.publish !== true) return;
-    const link = this.localLink(file, props);
-    if (!link?.published || link.pending) return;
-    const blog = this.settings.blogs.find(profile => profile.subdomain === link.domain);
+    if (typeof baseline !== "string") return;
+    const blog = this.settings.blogs.find(profile => profile.subdomain === domain);
     if (!blog) return;
-    this.website = { file, blog, uid: link.uid, baseline: props.bear_last_modified };
+    if (home) {
+      this.website = { file, blog, baseline };
+    } else {
+      if (props.publish !== true) return;
+      const link = this.localLink(file, props);
+      if (!link?.published || link.pending) return;
+      this.website = { file, blog, uid: link.uid, baseline };
+    }
     void this.checkWebsite(this.website);
   }
   private async checkWebsite(watch: WebsiteCheck) {
@@ -714,12 +729,20 @@ export default class BearPublisher extends Plugin {
     window.clearTimeout(watch.timer);
     watch.checking = true;
     try {
-      const post = await this.api(watch.blog).getPost(watch.uid);
-      if (!post.publish) watch.status = "unavailable";
-      else if (!post.last_modified) watch.status = "offline";
-      else watch.status = post.last_modified === watch.baseline ? undefined : "changed";
+      const api = this.api(watch.blog);
+      if (watch.uid === undefined) {
+        const fields = blogHomeFields(await api.getBlog());
+        const revision = await publicationRevision(fields, () => null);
+        watch.homeFields = fields;
+        watch.status = revision === watch.baseline ? "current" : "changed";
+      } else {
+        const post = await api.getPost(watch.uid);
+        if (!post.publish) watch.status = "unavailable";
+        else if (!post.last_modified) watch.status = "offline";
+        else watch.status = post.last_modified === watch.baseline ? "current" : "changed";
+      }
     } catch (error) {
-      watch.status = error instanceof BearHttpError && error.status === 404 ? "unavailable" : "offline";
+      watch.status = watch.uid !== undefined && error instanceof BearHttpError && error.status === 404 ? "unavailable" : "offline";
     } finally {
       watch.checking = false;
     }
@@ -727,47 +750,44 @@ export default class BearPublisher extends Plugin {
     this.refreshActions();
     if (this.website !== watch) return;
     watch.timer = window.setTimeout(() => {
-      this.watchActivePost();
+      this.watchActiveFile();
       if (this.website === watch) void this.checkWebsite(watch);
     }, 5 * 60_000);
   }
   private articleActions(file: TFile) {
-    if (this.isHomeNote(file)) {
-      const home = this.settings.homes.find(link => link.path === file.path);
-      const blog = home && this.settings.blogs.find(profile => profile.subdomain === home.domain);
-      const items = blog ? [{
-        icon: "refresh-cw", label: strings.updateHome, title: strings.updateHome, disabled: false,
-        run: async () => { await this.syncHomePage(blog, "update", !!home.media); },
-      }] : [];
-      return { blog, items, clean: false, uid: undefined, watch: undefined, websiteStatus: undefined };
-    }
-    const link = this.localLink(file);
+    const home = this.settings.homes.find(link => link.path === file.path);
+    const isHome = !!home || this.properties(file).bear_home === true;
+    const link = isHome ? undefined : this.localLink(file);
     const uid = link?.published ? link.uid : undefined;
-    const blog = uid
-      ? this.settings.blogs.find((profile) => profile.subdomain === link?.domain)
-      : undefined;
-    const clean = !!link?.published && this.isUpToDate(file, link);
+    const domain = home?.domain ?? (uid && link?.domain);
+    const blog = domain ? this.settings.blogs.find(profile => profile.subdomain === domain) : undefined;
     const watch = this.website?.file === file ? this.website : undefined;
+    const clean = home ? this.isUpToDate(file, home, watch?.homeFields) :
+      !!link?.published && this.isUpToDate(file, link);
     const websiteStatus = watch?.status;
-    const upToDate = clean && websiteStatus !== "changed";
-    const updateTitle = websiteStatus === "changed" ? strings.updateFromWebsite : strings.updateCurrent;
+    const upToDate = clean && websiteStatus !== "changed" && (!home || websiteStatus === "current");
+    const updateTitle = home ? strings.updateShort : websiteStatus === "changed" ? strings.updateFromWebsite : strings.updateCurrent;
     const primary = upToDate
-      ? { icon: "check", title: strings.upToDate, label: strings.upToDate }
-      : uid
-        ? { icon: "refresh-cw", title: updateTitle, label: strings.updateShort }
-        : { icon: "send", title: strings.publishCurrent, label: strings.publishShort };
-    const items = [{ ...primary, disabled: upToDate, run: () => this.publish(file) }];
-    if (watch && (websiteStatus === "unavailable" || (websiteStatus === "offline" && clean))) {
+      ? { id: "current", icon: "check", title: strings.upToDate, label: strings.upToDate }
+      : uid || home
+        ? { id: "update", icon: "refresh-cw", title: updateTitle, label: strings.updateShort }
+        : { id: "publish", icon: "send", title: strings.publishCurrent, label: strings.publishShort };
+    const run = async () => {
+      if (home && blog) await this.syncHomePage(blog, "update", !!home.media);
+      else await this.publish(file);
+    };
+    const items = isHome && !blog ? [] : [{ ...primary, disabled: upToDate, run }];
+    if (watch && (websiteStatus === "unavailable" || (websiteStatus === "offline" && (clean || !!home)))) {
       items[0] = {
-        icon: "cloud-off", title: strings.retryWebsiteCheck,
-        label: websiteStatus === "offline" ? strings.unverified : strings.websiteUnavailable,
+        id: "retry", icon: "cloud-off", title: strings.retryWebsiteCheck,
+        label: websiteStatus === "offline" ? strings.retryWebsiteCheck : strings.websiteUnavailable,
         disabled: false, run: () => this.checkWebsite(watch),
       };
     }
     if (uid && blog)
       items.push({
         disabled: false,
-        icon: "trash-2",
+        id: "delete", icon: "trash-2",
         title: strings.deletePublished,
         label: strings.deleteItem,
         run: () => this.removePublishedNote(blog, uid, file),
@@ -791,7 +811,7 @@ export default class BearPublisher extends Plugin {
       );
   }
   refreshActions() {
-    this.watchActivePost();
+    this.watchActiveFile();
     const active = new Set<MarkdownView>();
     this.app.workspace.iterateAllLeaves((leaf) => {
       const view = leaf.view;

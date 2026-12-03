@@ -109,6 +109,6 @@ export function confirmDeletion(app: App, title: string, host: string) {
       article.createSpan({ text: host, cls: "bear-blog-host" });
       el.createEl("p", { text: strings.deleteEffect });
     },
-    strings.deleteWebsite,
+    strings.deleteItem,
   );
 }
