@@ -1149,18 +1149,18 @@ class BearSettings extends PluginSettingTab {
     const folder = folderRow.createEl("label", { text: strings.folderName }).createEl("input", {
       type: "text", placeholder: strings.sameAsDomain,
     });
-    const browse = folderRow.createEl("button", { text: strings.chooseFolder, type: "button" });
+    const browse = folderRow.createEl("button", { text: strings.chooseFolder, attr: { type: "button" } });
     browse.onclick = () => chooseFolder(this.app, path => { folder.value = path; });
     const actions = form.createDiv({ cls: "bear-form-actions" });
     if (owner.settings.blogs.length) {
-      actions.createEl("button", { text: strings.cancel, type: "button" }).onclick = () => {
+      actions.createEl("button", { text: strings.cancel, attr: { type: "button" } }).onclick = () => {
         this.adding = false;
         this.refreshSettings();
       };
     }
     const submit = actions.createEl("button", {
       text: strings.connectBlog,
-      cls: "mod-cta", type: "submit",
+      cls: "mod-cta", attr: { type: "submit" },
     });
     let connecting = false;
     const refreshControls = () => {
@@ -1253,10 +1253,10 @@ class BearSettings extends PluginSettingTab {
     const form = container.createEl("form", { cls: "bear-connection bear-key-row" });
     const key = this.keyInput(form, strings.newKey);
     const buttons = form.createDiv({ cls: "bear-form-actions" });
-    buttons.createEl("button", { type: "button", text: strings.cancel }).onclick =
+    buttons.createEl("button", { attr: { type: "button" }, text: strings.cancel }).onclick =
       () => this.storedKey(container, blog).focus();
     const submit = buttons.createEl("button", {
-      type: "submit", cls: "mod-cta", text: strings.verifyAndSave,
+      attr: { type: "submit" }, cls: "mod-cta", text: strings.verifyAndSave,
     });
     form.onsubmit = event => {
       event.preventDefault();
