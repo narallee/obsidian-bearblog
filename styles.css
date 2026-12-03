@@ -44,6 +44,12 @@
 }
 .bear-credentials:has(label:nth-child(2)) {
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  row-gap: var(--size-4-1);
+}
+.bear-key-hint {
+  grid-column: -2 / -1;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
 }
 .bear-connection label,
 .bear-current-folder span {

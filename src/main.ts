@@ -975,7 +975,7 @@ class BearSettings extends PluginSettingTab {
     super(owner.app, owner);
   }
   getSettingDefinitions() {
-    const aliases = [strings.subdomain, strings.apiKey, strings.folderName, strings.chooseFolder];
+    const aliases = [strings.apiUrl, strings.apiKey, strings.folderName, strings.chooseFolder];
     const connection = (blog?: BlogProfile): ConnectionSetting => ({
       name: blog ? blog.subdomain + ".bearblog.dev" : strings.connectBlog,
       aliases: blog ? [...aliases, strings.testConnection, strings.importPost, strings.template, strings.disconnect] : aliases,
@@ -1020,7 +1020,7 @@ class BearSettings extends PluginSettingTab {
     const form = containerEl.createEl("form", { cls: "bear-connection" });
     const fields = form.createDiv({ cls: "bear-credentials" });
     const domain = blog ? undefined : fields
-      .createEl("label", { text: strings.subdomain })
+      .createEl("label", { text: strings.apiUrl })
       .createEl("input", {
         type: "text", placeholder: apiEndpoint("writer"),
         attr: { required: "true", spellcheck: "false" },
@@ -1029,6 +1029,13 @@ class BearSettings extends PluginSettingTab {
       type: "password", attr: { autocomplete: "off", required: "true", spellcheck: "false" },
     });
     key.value = blog ? (this.app.secretStorage.getSecret(blog.secretName) ?? "") : "";
+    if (!blog) {
+      const hint = fields.createEl("small", {
+        cls: "bear-key-hint", text: strings.keyStorage,
+        attr: { id: "bear-key-hint-" + crypto.randomUUID() },
+      });
+      key.setAttribute("aria-describedby", hint.id);
+    }
     const folderRow = blog ? undefined : form.createDiv({ cls: "bear-folder-row" });
     const folder = folderRow?.createEl("label", { text: strings.folderName }).createEl("input", {
       type: "text", placeholder: owner.settings.blogs.length ? "Bear Blog/writer" : "Blog",

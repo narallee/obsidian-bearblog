@@ -3,7 +3,7 @@
   "name": "Bear Blog Publisher",
   "version": "0.4.0",
   "minAppVersion": "1.11.5",
-  "description": "Publish, update, and import posts through the Bear Blog API. Independently developed.",
+  "description": "Publish, update, and import posts through the Bear Blog API.",
   "author": "narallee",
   "authorUrl": "https://github.com/narallee",
   "isDesktopOnly": false
