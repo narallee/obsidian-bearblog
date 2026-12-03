@@ -7,7 +7,6 @@ import {
   loadConnections,
   loadHomeLinks,
   overlappingRoots,
-  postTemplate,
   validRoot,
 } from "../src/profiles.ts";
 
@@ -27,31 +26,28 @@ test("loads addresses and key references from valid, distinct blog connections",
   assert.equal(blogDomain("https://another.example/writer/api/v1/"), "");
 });
 
-test("the starter template exposes each editable header and leaves new posts as drafts", () => {
-  for (const key of [
-    "title",
-    "tags",
-    "slug",
-    "alias",
-    "is_page",
-    "discoverable",
-    "lang",
-    "canonical_url",
-    "published_date",
-    "meta_description",
-    "meta_image",
-    "class_name",
-    "publish",
-  ]) {
-    assert.match(postTemplate, new RegExp("^" + key + ":", "m"));
-  }
-  assert.match(postTemplate, /^publish: false$/m);
+import { postProperties } from "../src/notes.ts";
+test("drafts, published posts, and imports expose the same ordered writing properties", () => {
+  const keys = ["title", "slug", "alias", "canonical_url", "published_date", "is_page",
+    "meta_description", "meta_image", "lang", "tags", "discoverable", "class_name"];
+  const draft = postProperties({ title: "My walk", tags: ["travel"], publish: false }, "My walk");
+  const published = postProperties({ ...draft, slug: "my-walk", published_date: "2026-12-01",
+    bear_uid: "u1", bear_blog: "writer", bear_media: {}, publish: true }, "My walk");
+  const imported = postProperties({ ...published, personal: "keep" }, "My walk",
+    { title: "My walk", slug: "my-walk", published_date: "2026-12-01", tags: ["travel"] });
+  assert.deepEqual(Object.keys(draft), keys);
+  assert.deepEqual(Object.keys(published), keys);
+  assert.deepEqual(imported, { ...published, personal: "keep" });
+  assert.equal(draft.alias, null);
+  assert.equal(draft.discoverable, false);
+  assert.deepEqual(postProperties({}, "").tags, []);
 });
 
 import {
   articleForNote,
   bindPublishedNote,
   loadArticleLinks,
+  loadPostMedia,
 } from "../src/library.ts";
 test("copied notes never inherit the registered source note's publication", () => {
   const owner = {
@@ -85,6 +81,17 @@ test("a pending publication stays linked until local metadata has been written",
     domain: "writer", uid: "u1", path: "Note.md", published: true, pending: true,
   }]);
   assert.equal(articleForNote([link], "Note.md", {}, "writer"), link);
+});
+
+test("private sync state survives reload without putting identity on a copied post", () => {
+  const [link] = loadArticleLinks([{ domain: "writer", uid: "one", path: "My walk.md",
+    lastModified: "2026-12-01", url: "https://example.com/walk", published: true }]);
+  assert.equal(articleForNote([link], "My walk.md", {}, "writer")?.lastModified, "2026-12-01");
+  assert.equal(articleForNote([link], "My copy.md", {}, "writer"), undefined);
+  assert.equal(articleForNote([{ ...link, deleted: true }], "My walk.md", {}, "writer"), undefined);
+  const entry = { domain: "writer", path: "My walk.md",
+    images: { "cover.png": { size: 12, mtime: 42, url: "https://example.com/cover.webp" } } };
+  assert.deepEqual(loadPostMedia([entry, null]), [entry]);
 });
 
 test("writing folders stay inside the vault and cannot overlap", () => {

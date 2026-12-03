@@ -1,3 +1,8 @@
+.bear-compact-properties .markdown-source-view.is-live-preview .cm-sizer > .metadata-container:not(.mod-error),
+.bear-compact-properties .markdown-preview-view .markdown-preview-sizer > .mod-header .metadata-container:not(.mod-error) {
+  display: none;
+}
+
 .bear-panel .bear-actions {
   display: flex;
   flex-wrap: wrap;
@@ -258,24 +263,52 @@
 .bear-picker-options {
   flex-wrap: wrap;
   justify-content: space-between;
-  padding-inline: var(--size-4-2);
+  padding-inline: var(--bear-picker-inset);
   margin-block-end: var(--size-4-1);
   border-bottom: 1px solid var(--background-modifier-border);
 }
+.modal.bear-picker {
+  --bear-picker-inset: var(--size-4-2);
+  width: min(36rem, calc(100vw - var(--size-4-6)));
+  max-width: calc(100vw - var(--size-4-4));
+}
 .bear-picker .modal-content {
   container-type: inline-size;
+  min-height: 0;
+  max-height: min(76dvh, 40rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bear-import-header,
+.bear-picker .bear-modal-footer {
+  position: sticky;
+  z-index: 1;
+  background-color: var(--modal-background, var(--background-primary));
+}
+.bear-import-header {
+  top: 0;
+}
+.bear-picker .bear-modal-footer {
+  bottom: 0;
+  margin-block-start: var(--size-4-2);
+  padding-block-start: var(--size-4-2);
+  padding-inline: var(--bear-picker-inset);
 }
 .bear-import-destination {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: var(--size-4-3);
-  margin-block: var(--size-4-4) var(--size-4-2);
-  padding: var(--size-4-3);
+  margin-block: var(--size-4-3) var(--size-4-2);
+  padding: var(--size-4-2) var(--bear-picker-inset);
   border-radius: var(--radius-m);
   background: var(--background-secondary);
 }
 .bear-import-destination > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--size-4-2);
   min-width: 0;
 }
 .bear-field-caption {
@@ -286,13 +319,17 @@
   display: flex;
   align-items: center;
   gap: var(--size-4-2);
-  margin-block-start: var(--size-2-1);
+  min-width: 0;
   font-weight: var(--font-medium);
   overflow-wrap: anywhere;
 }
 .bear-import-path > span:first-child {
   display: inline-flex;
   color: var(--text-muted);
+}
+.bear-import-destination > button,
+.bear-import-path > span:first-child {
+  flex-shrink: 0;
 }
 .bear-picker .bear-modal-footer {
   align-items: center;
@@ -312,31 +349,48 @@
 }
 .bear-check,
 .bear-post-option {
-  min-height: 36px;
+  min-height: 32px;
   cursor: pointer;
 }
 .bear-post-option.is-selected {
   background: var(--background-modifier-active-hover);
 }
 .bear-post-list {
-  max-height: min(42vh, 22rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding-block: var(--size-4-1);
 }
 .bear-post-option {
-  padding: var(--size-4-1) var(--size-4-2);
+  padding: var(--size-4-1) var(--bear-picker-inset);
+  margin-block: var(--size-2-1);
+  line-height: 1.35;
   border-radius: var(--radius-s);
 }
 .bear-post-option:hover,
 .bear-post-option:focus-within {
   background: var(--background-modifier-hover);
 }
-.bear-post-option span {
-  flex: 1;
+.bear-post-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--size-4-2);
+  row-gap: 0;
+}
+.bear-post-option > input {
+  grid-column: 1;
+  grid-row: 1;
+}
+.bear-post-option .bear-tree-title {
+  display: contents;
+}
+.bear-tree-name {
+  grid-column: 2;
+  grid-row: 1;
   overflow-wrap: anywhere;
 }
 .bear-post-option time {
+  grid-column: 3;
+  grid-row: 1;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .bear-picker input[type="checkbox"] {
   flex-shrink: 0;
@@ -362,6 +416,9 @@
 .bear-tree-group {
   margin-inline-start: var(--size-4-2);
 }
+.bear-post-list > .bear-tree-group {
+  margin-block-start: var(--size-4-2);
+}
 .bear-tree-group > summary {
   cursor: pointer;
   font-weight: var(--font-medium);
@@ -377,14 +434,30 @@
 .bear-tree-title {
   min-width: 0;
 }
-.bear-route,
 .bear-tree-path {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
-.bear-route {
-  margin-inline-start: var(--size-4-2);
-}
 .bear-tree-path:not([hidden]) {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  overflow-wrap: anywhere;
   display: block;
+  margin-block-start: var(--size-2-1);
+  line-height: 1.35;
+}
+
+
+@container (max-width: 400px) {
+  .bear-tree-group > .bear-post-option,
+  .bear-tree-group > .bear-tree-group {
+    margin-inline-start: var(--size-4-2);
+  }
+  .bear-picker .bear-check,
+  .bear-post-option {
+    min-height: 40px;
+  }
+  .bear-picker time {
+    font-size: var(--font-ui-smaller);
+  }
 }

@@ -100,23 +100,3 @@ export function loadHomeLinks(value: unknown, profiles: unknown): HomeLink[] {
   }
   return links;
 }
-
-export const postTemplate = [
-  "---",
-  "title:",
-  "slug:",
-  "alias:",
-  "canonical_url:",
-  "published_date:",
-  "is_page: false",
-  "meta_description:",
-  "meta_image:",
-  "lang:",
-  "tags: []",
-  "discoverable: false",
-  "class_name:",
-  "publish: false",
-  "---",
-  "",
-  "",
-].join("\n");

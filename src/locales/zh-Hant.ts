@@ -23,6 +23,8 @@ const messages = {
   importFinished: (count: number, includesHome: boolean) =>
     countedImport("已匯入", count, includesHome) + "。",
   newPost: "新增文章",
+  showPostProperties: "顯示文章屬性",
+  hidePostProperties: "隱藏文章屬性",
   articleTitle: "文章標題",
   create: "建立",
   retryWebsiteCheck: "重新檢查",

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blogHomeFields, noteFields, noteHomeFields, publicationRevision, rewriteImages } from "../src/notes.ts";
+import { blogHomeFields, noteFields, noteHomeFields, postProperties, publicationRevision, publicationTime, rewriteImages } from "../src/notes.ts";
 
 test("the home status compares the same title, favicon and Markdown as home sync", async () => {
   const remote = blogHomeFields({ title: "Home", favicon: "🌿", content: "Hello\r\nworld", nav: "/posts/" });
@@ -40,6 +40,19 @@ test("note properties only contribute API fields with their original types", () 
     new Date(2026, 11, 1, 12, 0).toISOString());
   assert.throws(() => noteFields({ published_date: "2026-02-30" }, "File", ""));
   assert.throws(() => noteFields({ is_page: "false" }, "File", ""), /is_page/);
+});
+
+test("editable local minutes preserve the original Bear Blog instant until the date is edited", () => {
+  const instant = new Date(2026, 11, 3, 11, 37, 32, 757).toISOString();
+  const time = publicationTime(instant);
+  const imported = postProperties({}, "Post", { published_date: instant });
+  assert.equal(imported.published_date, "2026-12-03T11:37");
+  assert.equal(noteFields(imported, "Post", "Edited body", time).published_date, instant);
+  const edited = { ...imported, published_date: "2026-12-03T11:45" };
+  assert.equal(noteFields(edited, "Post", "", time).published_date, new Date(2026, 11, 3, 11, 45).toISOString());
+  const savedElsewhere = { instant, local: "2026-12-03T03:37" };
+  assert.equal(publicationTime(instant, savedElsewhere), savedElsewhere);
+  assert.equal(noteFields({ published_date: savedElsewhere.local }, "Post", "", savedElsewhere).published_date, instant);
 });
 
 test("image replacement handles wikilinks, inline Markdown, duplicate refs, and literal code", async () => {

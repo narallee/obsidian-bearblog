@@ -17,7 +17,7 @@ import {
   TFile,
   TFolder,
 } from "obsidian";
-import { BearApi, BearHttpError, isObject, postTextFields } from "./api";
+import { BearApi, BearHttpError, isObject } from "./api";
 import type { Post, PostSummary } from "./api";
 import { setLanguage, strings } from "./i18n";
 import {
@@ -26,15 +26,15 @@ import {
   blogHostname,
   loadConnections,
   loadHomeLinks,
-  postTemplate,
   containsPath,
   validRoot,
   overlappingRoots,
 } from "./profiles";
 import type { BlogProfile, HomeLink } from "./profiles";
-import { articleForNote, bindPublishedNote, loadArticleLinks } from "./library";
+import { articleForNote, bindPublishedNote, loadArticleLinks, loadPostMedia, type PostMedia } from "./library";
 import type { ArticleLink } from "./library";
 import {
+  documentText,
   notePath,
   pastedImages,
   storeAttachments,
@@ -42,10 +42,10 @@ import {
   readNote,
   resolveNoteImage,
 } from "./posts";
-import { blogHomeFields, noteHomeFields, type HomeFields, type Properties, imageCache, imageMime, noteFields, publicationRevision } from "./notes";
+import { blogHomeFields, noteHomeFields, type HomeFields, type Properties, postProperties, writingFields, type UploadedImage, imageCache, imageMime, noteFields, publicationRevision, publicationTime } from "./notes";
 import { confirmAction, confirmDeletion, message } from "./ui";
 import { PublishedPicker, SiteImportPicker } from "./picker";
-import { manuscriptPath, siteNotePath, sitePosts, type SitePost } from "./site";
+import { manuscriptPath, manuscriptSection, sectionSlug, siteNotePath, sitePosts, type SitePost } from "./site";
 
 import {
   askTitle,
@@ -71,6 +71,7 @@ export default class BearPublisher extends Plugin {
     blogs: [] as BlogProfile[],
     links: [] as ArticleLink[],
     homes: [] as HomeLink[],
+    postMedia: [] as PostMedia[],
   };
   private saving = Promise.resolve();
   private busy = false;
@@ -83,6 +84,7 @@ export default class BearPublisher extends Plugin {
     clean: boolean;
   }>();
   private website?: WebsiteCheck;
+  private expandedProperties = new WeakMap<MarkdownView, TFile>();
   private actions = new Map<MarkdownView, {
     file: TFile;
     uid?: string;
@@ -99,6 +101,7 @@ export default class BearPublisher extends Plugin {
     const data = isObject(loaded) ? loaded : {};
     this.settings.blogs = loadConnections(data.blogs);
     this.settings.links = loadArticleLinks(data.links);
+    this.settings.postMedia = loadPostMedia(data.postMedia);
     this.settings.homes = loadHomeLinks(data.homes, data.blogs);
     const settingsTab = new BearSettings(this);
     this.addSettingTab(settingsTab);
@@ -126,7 +129,10 @@ export default class BearPublisher extends Plugin {
         this.perform(async () => {
           const file = this.app.workspace.getActiveFile();
           const blog = await this.selectBlog(file);
-          if (blog) await this.newPost(blog, file?.parent?.path);
+          if (blog) {
+            const section = file?.parent && manuscriptSection(blog.root, file.parent.path, file.basename, this.properties(file).is_page === true);
+            await this.newPost(blog, section || blog.root);
+          }
         }),
     });
     this.addCommand({
@@ -204,7 +210,7 @@ export default class BearPublisher extends Plugin {
         ),
       );
       this.registerEvent(
-        workspace.on("file-menu", (menu, file) => {
+        workspace.on("file-menu", (menu, file, _source, leaf) => {
           if (file instanceof TFolder) {
             if (this.isTemplate(file.path)) return;
             const blog = this.forPath(file.path);
@@ -225,6 +231,16 @@ export default class BearPublisher extends Plugin {
             );
           } else if (file instanceof TFile) {
             this.addArticleActions(menu, file);
+            const view = leaf?.view ?? workspace.getActiveViewOfType(MarkdownView);
+            if (view instanceof MarkdownView && view.file === file && this.compactPost(file)) {
+              const expanded = this.expandedProperties.get(view) === file;
+              menu.addItem(item => item.setTitle(expanded ? strings.hidePostProperties : strings.showPostProperties)
+                .setIcon("list").onClick(() => {
+                  if (expanded) this.expandedProperties.delete(view);
+                  else this.expandedProperties.set(view, file);
+                  this.refreshActions();
+                }));
+            }
           }
         }),
       );
@@ -236,9 +252,11 @@ export default class BearPublisher extends Plugin {
       this.registerEvent(
         workspace.on("layout-change", () => this.refreshActions()),
       );
-      this.registerEvent(
-        workspace.on("file-open", () => this.refreshActions()),
-      );
+      const openPost = (file: TFile | null) => {
+        this.refreshActions();
+        if (file && !this.busy) this.perform(() => this.upgradeOpenPost(file));
+      };
+      this.registerEvent(workspace.on("file-open", openPost));
       this.registerEvent(workspace.on("active-leaf-change", () => this.refreshActions()));
       this.registerDomEvent(document, "visibilitychange", () => this.refreshActions());
       const refreshAfterEdit = debounce(() => this.refreshActions(), 120, true);
@@ -257,8 +275,13 @@ export default class BearPublisher extends Plugin {
       this.registerEvent(vault.on("create", attachmentChanged));
       this.registerEvent(vault.on("delete", file => {
         attachmentChanged(file);
+        if (file instanceof TFile && file.extension !== "md") return;
+        const links = this.settings.links.filter(link => !link.deleted && containsPath(file.path, link.path));
+        const media = this.settings.postMedia.filter(item => !containsPath(file.path, item.path));
         const homes = this.settings.homes.filter(home => !containsPath(file.path, home.path));
-        if (homes.length !== this.settings.homes.length) {
+        if (links.length || media.length !== this.settings.postMedia.length || homes.length !== this.settings.homes.length) {
+          for (const link of links) Object.assign(link, { deleted: true, pending: false, published: false });
+          this.settings.postMedia = media;
           this.settings.homes = homes;
           this.perform(() => this.persist());
         }
@@ -288,7 +311,7 @@ export default class BearPublisher extends Plugin {
               changed = true;
             }
           }
-          for (const link of this.settings.links)
+          for (const link of [...this.settings.links, ...this.settings.postMedia])
             if (link.path === old || link.path.startsWith(old + "/")) {
               link.path = file.path + link.path.slice(old.length);
               changed = true;
@@ -297,10 +320,10 @@ export default class BearPublisher extends Plugin {
           this.refreshActions();
         }),
       );
-      this.refreshActions();
+      openPost(workspace.getActiveFile());
       this.perform(async () => {
         for (const blog of this.settings.blogs) {
-          await this.prepareFolders(blog);
+          await this.ensureFolder(blog.root);
           const link = this.settings.homes.find(home => home.domain === blog.subdomain);
           if (link && !link.remoteRevision) {
             const file = vault.getFileByPath(link.path);
@@ -313,8 +336,10 @@ export default class BearPublisher extends Plugin {
   onunload() {
     this.stopWebsiteCheck();
     this.revisions = new WeakMap();
-    for (const { buttons } of this.actions.values())
+    for (const [view, { buttons }] of this.actions) {
+      view.containerEl.removeClass("bear-compact-properties");
       buttons.forEach((button) => button.remove());
+    }
     this.actions.clear();
   }
   persist() {
@@ -336,33 +361,62 @@ export default class BearPublisher extends Plugin {
       this.refreshActions();
     }
   }
-  private async ensureFolder(path: string) {
+  async ensureFolder(path: string) {
     if (!this.app.vault.getFolderByPath(path))
       await this.app.vault.createFolder(path);
   }
-  templateFor(blog: BlogProfile) {
-    return blog.root + "/Template/Template.md";
-  }
-  async prepareFolders(blog: BlogProfile) {
-    await this.ensureFolder(blog.root);
-    const template = this.templateFor(blog);
-    if (this.app.vault.getFileByPath(template)) return;
-    await this.ensureFolder(template.slice(0, template.lastIndexOf("/")));
-    await this.app.vault.create(template, postTemplate);
+  async importExample(blog: BlogProfile) {
+    const folder = blog.root + "/Template";
+    await this.ensureFolder(folder);
+    const title = "I like Bears";
+    const path = `${folder}/${title}.md`;
+    const content = documentText(
+      postProperties({
+        slug: "i-like-bears", alias: "2012/01/02/cool-post.html",
+        canonical_url: "https://example.com/i-like-bears", published_date: "2022-12-30",
+        meta_description: "Bears are pretty cool, according to science.",
+        meta_image: "https://i.imgur.com/3jxqrKP.jpeg", lang: "en", tags: ["bears", "writing", "thoughts"],
+        discoverable: true, class_name: "bear",
+      }, title),
+      "\nHere is my article outlining why bears are dope.\n",
+    );
+    const { vault, fileManager } = this.app;
+    let example = vault.getFileByPath(path);
+    const oldExample = vault.getFileByPath(folder + "/Example.md");
+    if (oldExample && (await vault.read(oldExample)).replaceAll("\r\n", "\n") === content) {
+      if (example) await fileManager.trashFile(oldExample);
+      else {
+        await fileManager.renameFile(oldExample, path);
+        example = oldExample;
+      }
+    }
+    example ??= await vault.create(path, content);
+
+    // Only retire the blank file shipped by the plugin. User-edited templates still supply draft defaults.
+    const blank = vault.getFileByPath(folder + "/Template.md");
+    if (blank) {
+      const source = (await vault.read(blank)).replaceAll("\r\n", "\n").trimEnd();
+      const defaults = postProperties({}, "");
+      if (source === documentText(defaults, "").trimEnd() ||
+          source === documentText({ ...defaults, publish: false }, "").trimEnd())
+        await fileManager.trashFile(blank);
+    }
+    await this.app.workspace.getLeaf(false).openFile(example);
   }
   private async newPost(blog: BlogProfile, context?: string) {
     const title = await askTitle(this.app);
     if (!title) return;
-    await this.prepareFolders(blog);
+    await this.ensureFolder(blog.root);
     const root = blog.root;
-    const parent = context && context !== root && containsPath(root, context) && !this.isTemplate(context)
-      ? context : root + "/blog";
+    const parent = context && containsPath(root, context) && !this.isTemplate(context) ? context : root;
     const path = manuscriptPath(parent, title, candidate => !!this.app.vault.getAbstractFileByPath(candidate));
     const folder = path.slice(0, path.lastIndexOf("/"));
     await this.ensureFolder(folder);
-    const template = this.app.vault.getFileByPath(this.templateFor(blog));
-    const text = template ? await this.app.vault.read(template) : postTemplate;
-    const file = await this.app.vault.create(path, text);
+    const template = this.app.vault.getFileByPath(root + "/Template/Template.md");
+    const note = readNote(template ? await this.app.vault.read(template) : "");
+    const props = postProperties({ ...note.props, title }, title);
+    props.slug ??= sectionSlug(root, parent, title) ?? null;
+    const file = await this.app.vault.create(path, documentText(props, note.content));
     await this.app.workspace.getLeaf(false).openFile(file);
   }
   openImport(blog: BlogProfile, folder?: string) {
@@ -426,9 +480,7 @@ export default class BearPublisher extends Plugin {
     destination?: string,
     entry?: SitePost,
   ) {
-    const { documentText, importImages } = await import(
-      "./import"
-    );
+    const { importImages } = await import("./import");
     const api = this.api(blog),
       post = await api.getPost(uid);
     if (!post.publish) throw Error(strings.notPublished);
@@ -439,11 +491,7 @@ export default class BearPublisher extends Plugin {
         !item.deleted && item.uid === uid && item.domain === blog.subdomain,
     );
     const stored = link && vault.getFileByPath(link.path);
-    const owned = (file: TFile) => {
-      const fm = this.properties(file);
-      return fm.bear_uid === uid && fm.bear_blog === blog.subdomain;
-    };
-    let file = stored && (link.pending || owned(stored)) ? stored : undefined;
+    let file = stored ?? undefined;
     const candidates: TFile[] = [];
     if (!file) {
       const matches: TFile[] = [];
@@ -473,9 +521,9 @@ export default class BearPublisher extends Plugin {
       const local = readNote(await vault.read(file));
       if (
         post.last_modified &&
-        local.props.bear_last_modified === post.last_modified
+        (link?.lastModified ?? local.props.bear_last_modified) === post.last_modified
       ) {
-        let writeMetadata = link?.pending ?? false;
+        let writeMetadata = !link?.lastModified || !!link.pending;
         let revision = link?.syncedRevision;
         if (images && file.parent) {
           const cover =
@@ -490,8 +538,10 @@ export default class BearPublisher extends Plugin {
             api,
             { ...post, content: local.content, meta_image: cover },
             file.parent.path,
-            local.props,
+            this.mediaFor(blog, file.path, local.props),
           );
+          if (result.images) await this.savePostMedia(blog, file.path, result.images);
+          local.props.meta_image = result.metaImage ?? null;
           if (
             result.content !== local.content ||
             (local.props.meta_image ?? "") !== cover
@@ -506,6 +556,8 @@ export default class BearPublisher extends Plugin {
             new Notice(strings.imagesKeptOnline(result.failed));
         }
         if (writeMetadata) {
+          if (revision && revision === await this.noteRevision(file, local, revision))
+            revision = await this.noteRevision(file, { props: postProperties(local.props, file.basename), content: local.content });
           await this.recordPublished(file, blog, post, revision);
         } else if (!link?.published || link.path !== file.path) {
           bindPublishedNote(this.settings.links, blog.subdomain, uid, file.path);
@@ -531,10 +583,11 @@ export default class BearPublisher extends Plugin {
     images: boolean, synced?: string,
   ) {
     if (!synced || synced !== await this.noteRevision(file, local, synced)) {
-      const { remoteProperties } = await import("./import");
+
+      const time = publicationTime(post.published_date, this.localLink(file, local.props, blog.subdomain)?.publicationTime);
       const choice = await reviewVersions(this.app, file.path, local,
-        { props: remoteProperties(post), content: post.content },
-        ["title", ...postTextFields, "is_page", "discoverable", "tags", "published_date"]);
+        { props: postProperties({}, post.title, post, time), content: post.content },
+        writingFields);
       if (!choice) return;
       if (choice === "local") {
         await this.writePost(file, blog, local, post, synced);
@@ -549,20 +602,23 @@ export default class BearPublisher extends Plugin {
     images: boolean,
     target: string | { file: TFile; local: ReturnType<typeof readNote> },
   ) {
-    const { remoteProperties, documentText, importImages } = await import("./import");
+    const { importImages } = await import("./import");
     const { vault } = this.app;
     const existing = typeof target === "string" ? undefined : target;
     const path = typeof target === "string" ? target : target.file.path;
     const folder = existing?.file.parent?.path ?? path.slice(0, path.lastIndexOf("/"));
     await this.ensureFolder(folder);
-    const props = remoteProperties(post, existing?.local.props);
+    const time = publicationTime(post.published_date, existing && this.localLink(existing.file, existing.local.props, blog.subdomain)?.publicationTime);
+    const props = postProperties(existing?.local.props ?? {}, post.title, post, time);
     const result = images
-      ? await importImages(this.app, this.api(blog), post, folder, props)
-      : { content: post.content, failed: 0 };
+      ? await importImages(this.app, this.api(blog), post, folder, this.mediaFor(blog, path, existing?.local.props))
+      : { content: post.content, metaImage: post.meta_image, images: undefined, failed: 0 };
+    props.meta_image = result.metaImage || null;
+    if (result.images) await this.savePostMedia(blog, path, result.images);
     const text = documentText(props, result.content);
     const file = existing?.file ?? await vault.create(path, text);
     if (existing) await vault.modify(file, text);
-    const revision = await this.noteRevision(file, { props, content: result.content });
+    const revision = await this.noteRevision(file, { props, content: result.content }, undefined, time);
     await this.recordPublished(file, blog, post, revision);
     if (result.failed) new Notice(strings.imagesKeptOnline(result.failed));
     return file;
@@ -572,6 +628,10 @@ export default class BearPublisher extends Plugin {
       containsPath(blog.root + "/Template", path),
     );
   }
+  private compactPost(file: TFile) {
+    return !this.isTemplate(file.path) && (!!this.boundDomain(file) ||
+      (!!this.forPath(file.path) && "slug" in this.properties(file)));
+  }
   private forPath(path: string) {
     return this.settings.blogs.find((blog) =>
       containsPath(blog.root, path),
@@ -580,20 +640,70 @@ export default class BearPublisher extends Plugin {
   private properties(file: TFile): Properties {
     return this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
   }
-  private boundDomain(file: TFile, props: Record<string, unknown>) {
-    if (typeof props.bear_uid !== "string") return;
-    return this.settings.links.find(
-      (link) =>
-        !link.deleted &&
-        link.path === file.path &&
-        link.domain === props.bear_blog &&
-        link.uid === props.bear_uid,
-    )?.domain;
+  private async upgradeOpenPost(file: TFile) {
+    if (file.extension !== "md" || this.isHomeNote(file) || this.isTemplate(file.path)) return;
+    const blog = this.settings.blogs.find(item => item.subdomain === this.boundDomain(file)) ?? this.forPath(file.path);
+    if (!blog) return;
+    const cached = this.app.metadataCache.getFileCache(file);
+    const header = cached?.frontmatter;
+    if (cached && !header?.bear_uid && !header?.bear_media && header?.publish === undefined &&
+        !publicationTime(header?.published_date)) return;
+    const note = readNote(await this.app.vault.cachedRead(file));
+    const link = this.localLink(file, note.props, blog.subdomain);
+    const time = link && publicationTime(note.props.published_date, link.publicationTime);
+    if (!time && !("publish" in note.props || "bear_uid" in note.props || "bear_media" in note.props)) return;
+    const revision = link?.syncedRevision;
+    const clean = revision ? revision === await this.noteRevision(file, note, revision)
+      : link?.syncedMtime === file.stat.mtime;
+    if (link) {
+      if (!this.settings.links.includes(link)) this.settings.links.push(link);
+      if (!link.lastModified && typeof note.props.bear_last_modified === "string") link.lastModified = note.props.bear_last_modified;
+      if (!link.url && typeof note.props.bear_url === "string") link.url = note.props.bear_url;
+      if (time) link.publicationTime = time;
+    }
+    const media = this.mediaFor(blog, file.path, note.props);
+    if (media) await this.savePostMedia(blog, file.path, media);
+    await this.persist();
+    const props = postProperties(note.props, file.basename);
+    if (time) props.published_date = time.local;
+    const baseline = clean ? await this.noteRevision(file, { props, content: note.content }) : undefined;
+    await this.normalizeFrontmatter(file, fm => {
+      if (time && fm.published_date === time.instant) fm.published_date = time.local;
+    });
+    if (link && baseline) {
+      link.syncedRevision = baseline;
+      await this.persist();
+    }
+    this.refreshActions();
+  }
+  private async normalizeFrontmatter(file: TFile, apply?: (fm: Properties) => void) {
+    await this.app.fileManager.processFrontMatter(file, (fm: Properties) => {
+      apply?.(fm);
+      const writing = postProperties(fm, file.basename);
+      for (const key of Object.keys(fm)) delete fm[key];
+      Object.assign(fm, writing);
+    });
+  }
+  private mediaFor(blog: BlogProfile, path: string, props?: Properties) {
+    const stored = this.settings.postMedia.find(entry => entry.domain === blog.subdomain && entry.path === path);
+    if (stored) return stored.images;
+    if (props?.bear_media && (props.bear_media_blog ?? props.bear_blog) === blog.subdomain)
+      return Object.fromEntries(imageCache(props.bear_media));
+  }
+  private async savePostMedia(blog: BlogProfile, path: string, images: Record<string, UploadedImage>) {
+    const stored = this.settings.postMedia.find(entry => entry.domain === blog.subdomain && entry.path === path);
+    if (stored?.images === images) return;
+    if (stored) stored.images = images;
+    else this.settings.postMedia.push({ domain: blog.subdomain, path, images });
+    await this.persist();
+  }
+  private boundDomain(file: TFile) {
+    return this.settings.links.find(link => !link.deleted && link.path === file.path)?.domain;
   }
   private async selectBlog(file?: TFile | null) {
     const props =
       file && this.properties(file);
-    const owner = file && props && this.boundDomain(file, props);
+    const owner = file && props && this.boundDomain(file);
     if (owner) {
       const connected = this.settings.blogs.find(
         (blog) => blog.subdomain === owner,
@@ -617,7 +727,7 @@ export default class BearPublisher extends Plugin {
   ) {
     const blog =
       domain ??
-      this.boundDomain(file, props) ??
+      this.boundDomain(file) ??
       this.forPath(file.path)?.subdomain ??
       (typeof props.bear_blog === "string" ? props.bear_blog : undefined) ??
       this.settings.links.find((l) => l.pending && l.path === file.path)
@@ -641,10 +751,11 @@ export default class BearPublisher extends Plugin {
   private revisionForFields(file: TFile, fields: ReturnType<typeof noteFields>, previous?: string) {
     return publicationRevision(fields, (path) => resolveNoteImage(this.app, file, path), previous);
   }
-  private async noteRevision(file: TFile, note: ReturnType<typeof readNote>, previous?: string) {
+  private async noteRevision(file: TFile, note: ReturnType<typeof readNote>, previous?: string,
+    time = this.localLink(file, note.props)?.publicationTime) {
     // Imported manuscripts can include local properties that are invalid for publication.
     try {
-      return await this.revisionForFields(file, noteFields(note.props, file.basename, note.content), previous);
+      return await this.revisionForFields(file, noteFields(note.props, file.basename, note.content, time), previous);
     } catch {
       return undefined;
     }
@@ -663,7 +774,8 @@ export default class BearPublisher extends Plugin {
     const saved = post?.syncedMtime === mtime && (!view || text === view.data);
     if (!synced) {
       if (!saved) return false;
-      const media = this.properties(file).bear_media;
+      const media = this.settings.postMedia.find(item => item.domain === post?.domain && item.path === path)?.images
+        ?? this.properties(file).bear_media;
       for (const [path, previous] of imageCache(media)) {
         const image = this.app.vault.getFileByPath(path);
         if (image?.stat.mtime !== previous.mtime || image.stat.size !== previous.size) return false;
@@ -703,25 +815,19 @@ export default class BearPublisher extends Plugin {
     }
     const props = this.properties(file);
     const home = this.settings.homes.find(link => link.path === file.path);
-    const baseline = home ? home.remoteRevision : props.bear_last_modified;
-    const uid = home ? undefined : props.bear_uid;
-    const domain = home ? home.domain : props.bear_blog;
+    const link = home ? undefined : this.localLink(file, props);
+    const baseline = home ? home.remoteRevision : link?.lastModified ?? props.bear_last_modified;
+    const uid = link?.uid;
+    const domain = home?.domain ?? link?.domain;
     const previous = this.website;
     if (previous?.file === file && previous.uid === uid && previous.baseline === baseline &&
         previous.blog.subdomain === domain && this.settings.blogs.includes(previous.blog) &&
-        (home || props.publish === true)) return;
+        (home || (link?.published && !link.pending))) return;
     this.stopWebsiteCheck();
-    if (typeof baseline !== "string") return;
+    if (typeof baseline !== "string" || (!home && (!link?.published || link.pending))) return;
     const blog = this.settings.blogs.find(profile => profile.subdomain === domain);
     if (!blog) return;
-    if (home) {
-      this.website = { file, blog, baseline };
-    } else {
-      if (props.publish !== true) return;
-      const link = this.localLink(file, props);
-      if (!link?.published || link.pending) return;
-      this.website = { file, blog, uid: link.uid, baseline };
-    }
+    this.website = { file, blog, uid, baseline };
     void this.checkWebsite(this.website);
   }
   private async checkWebsite(watch: WebsiteCheck) {
@@ -817,6 +923,8 @@ export default class BearPublisher extends Plugin {
       const view = leaf.view;
       if (!(view instanceof MarkdownView)) return;
       const file = view.file;
+      if (this.expandedProperties.get(view) !== file) this.expandedProperties.delete(view);
+      view.containerEl.toggleClass("bear-compact-properties", !!file && this.expandedProperties.get(view) !== file && this.compactPost(file));
       if (!file || this.isTemplate(file.path)) return;
 
       active.add(view);
@@ -893,15 +1001,16 @@ export default class BearPublisher extends Plugin {
       new Notice(strings.notPublished);
       return;
     }
-    if (link?.published && previous?.last_modified && previous.last_modified !== props.bear_last_modified) {
+    const lastModified = link?.lastModified ?? props.bear_last_modified;
+    if (link?.published && previous?.last_modified && previous.last_modified !== lastModified) {
       await this.saveOpenNote(file);
       const local = readNote(await this.app.vault.read(file));
-      const images = local.props.bear_media_blog === profile.subdomain;
+      const images = !!this.mediaFor(profile, file.path, local.props);
       await this.syncChangedPost(profile, previous, file, local, images, link.syncedRevision);
       return;
     }
-    if (previous && !link?.published && typeof props.bear_last_modified === "string" &&
-        previous.last_modified !== props.bear_last_modified &&
+    if (previous && !link?.published && typeof lastModified === "string" &&
+        previous.last_modified !== lastModified &&
         !(await confirmAction(this.app, strings.remoteChanged, strings.overwriteBody, strings.publishShort))) return;
     await this.writePost(file, profile, { props, content }, previous,
       link?.syncedRevision, !!link?.published && !link.pending);
@@ -909,34 +1018,40 @@ export default class BearPublisher extends Plugin {
   private async writePost(file: TFile, profile: BlogProfile, { props, content }: ReturnType<typeof readNote>,
     previous?: Post, baseline?: string, skipUnchanged = false) {
     const api = this.api(profile);
-    const localFields = noteFields(props, file.basename, content);
+    const previousTime = this.localLink(file, props, profile.subdomain)?.publicationTime;
+    const localFields = noteFields(props, file.basename, content, previousTime);
+    if (!previous && !("slug" in props) && file.parent) {
+      const folder = manuscriptSection(profile.root, file.parent.path, file.basename, props.is_page === true);
+      const slug = sectionSlug(profile.root, folder, localFields.title);
+      if (slug) localFields.slug = slug;
+    }
     const revision = await this.revisionForFields(file, localFields, baseline);
     if (skipUnchanged && baseline === revision) return;
     const fields = await preparePublication(
       this.app,
       api,
       file,
-      props,
+      this.mediaFor(profile, file.path, props),
       { ...localFields },
+      media => this.savePostMedia(profile, file.path, media),
     );
     if (
       previous?.published_date &&
       Date.parse(previous.published_date) > Date.now()
     )
       fields.published_date = new Date().toISOString();
-    if (previous && !fields.slug) delete fields.slug;
+    if (!fields.slug) delete fields.slug;
     const saved = previous
       ? await api.updatePost(previous.uid, fields)
       : await api.createPost(fields);
     // Bear fills the slug and publication time when a note leaves them blank.
     const assigned: { slug?: string; published_date?: string } = {};
-    if (saved.slug && saved.slug !== localFields.slug) assigned.slug = saved.slug;
-    if (saved.published_date && (!localFields.published_date ||
-        Date.parse(saved.published_date) !== Date.parse(localFields.published_date)))
-      assigned.published_date = saved.published_date;
-    const synced = Object.keys(assigned).length
-      ? await this.revisionForFields(file, { ...localFields, ...assigned }, baseline)
-      : revision;
+    if (saved.slug && saved.slug !== props.slug) assigned.slug = saved.slug;
+    const time = publicationTime(saved.published_date, previousTime);
+    const displayedDate = time?.local ?? saved.published_date;
+    if (displayedDate && displayedDate !== props.published_date) assigned.published_date = displayedDate;
+    const savedProps = postProperties({ ...props, ...assigned }, file.basename);
+    const synced = await this.revisionForFields(file, noteFields(savedProps, file.basename, content, time), baseline);
     await this.recordPublished(file, profile, saved, synced, fm => {
       if (assigned.slug && fm.slug === props.slug) fm.slug = assigned.slug;
       if (assigned.published_date && fm.published_date === props.published_date)
@@ -953,18 +1068,13 @@ export default class BearPublisher extends Plugin {
   ) {
     const entry = bindPublishedNote(this.settings.links, blog.subdomain, post.uid, file.path);
     entry.pending = true;
+    entry.lastModified = post.last_modified;
+    entry.url = post.url;
+    entry.publicationTime = publicationTime(post.published_date, entry.publicationTime);
+    const media = this.mediaFor(blog, file.path, this.properties(file));
+    if (media) await this.savePostMedia(blog, file.path, media);
     await this.persist();
-    await this.app.fileManager.processFrontMatter(file, (fm: Properties) => {
-      applyAssigned?.(fm);
-      Object.assign(fm, {
-        bear_blog: blog.subdomain,
-        bear_uid: post.uid,
-        bear_url: post.url,
-        bear_status: "published",
-        bear_last_modified: post.last_modified,
-        publish: true,
-      });
-    });
+    await this.normalizeFrontmatter(file, applyAssigned);
     entry.pending = false;
     entry.syncedMtime = revision ? file.stat.mtime : undefined;
     entry.syncedRevision = revision;
@@ -999,10 +1109,6 @@ export default class BearPublisher extends Plugin {
         (post.published_date && Date.parse(post.published_date) > Date.now())
       ) {
         if (file) {
-          await this.app.fileManager.processFrontMatter(file, (fm: Properties) => {
-            fm.bear_status = post.publish ? "scheduled" : "draft";
-            fm.publish = post.publish;
-          });
           const link = this.settings.links.find(
             (l) => l.domain === blog.subdomain && l.uid === uid,
           );
@@ -1047,17 +1153,12 @@ export default class BearPublisher extends Plugin {
     }
     if (owner) {
       const { props } = readNote(await this.app.vault.read(owner));
-      if (props.bear_blog === blog.subdomain && props.bear_uid === uid) {
-        await this.app.fileManager.processFrontMatter(owner, (fm: Properties) => {
-          for (const key of [
-            "bear_uid",
-            "bear_url",
-            "bear_last_modified",
-            "bear_status",
-          ])
-            delete fm[key];
-          fm.publish = false;
-        });
+      if (entry?.path === owner.path || (props.bear_blog === blog.subdomain && props.bear_uid === uid)) {
+        if ("bear_uid" in props || "publish" in props) {
+          const media = this.mediaFor(blog, owner.path, props);
+          if (media) await this.savePostMedia(blog, owner.path, media);
+          await this.normalizeFrontmatter(owner);
+        }
         return true;
       }
     }
@@ -1230,7 +1331,7 @@ class BearSettings extends PluginSettingTab {
           new Notice(strings.connected(blogHostname(profile.subdomain)));
           this.adding = false;
           this.refreshSettings();
-          await owner.prepareFolders(profile);
+          await owner.ensureFolder(profile.root);
         } finally {
           connecting = false;
           refreshControls();
@@ -1326,7 +1427,7 @@ class BearSettings extends PluginSettingTab {
           )
             throw Error(strings.duplicateBlog);
           blog.root = path;
-          await owner.prepareFolders(blog);
+          await owner.ensureFolder(blog.root);
           await owner.persist();
           owner.refreshActions();
           this.refreshSettings();
@@ -1338,12 +1439,7 @@ class BearSettings extends PluginSettingTab {
     });
     importButton.onclick = () => owner.perform(async () => owner.openImport(blog));
     const template = info.createEl("button", { text: strings.template });
-    template.onclick = () =>
-      owner.perform(async () => {
-        await owner.prepareFolders(blog);
-        const file = this.app.vault.getFileByPath(owner.templateFor(blog));
-        if (file) await this.app.workspace.getLeaf(false).openFile(file);
-      });
+    template.onclick = () => owner.perform(() => owner.importExample(blog));
     const remove = info.createEl("button", {
       text: strings.disconnect,
       cls: "mod-warning",

@@ -81,8 +81,9 @@ export class SiteImportPicker extends BearModal {
     if (!this.tree) return;
     const el = this.contentEl;
     el.empty();
-    el.createDiv({ cls: "bear-blog-host", text: blogHostname(this.api.subdomain) });
-    const destination = el.createDiv({ cls: "bear-import-destination" });
+    const header = el.createDiv({ cls: "bear-import-header" });
+    header.createDiv({ cls: "bear-blog-host", text: blogHostname(this.api.subdomain) });
+    const destination = header.createDiv({ cls: "bear-import-destination" });
     const location = destination.createDiv();
     location.createDiv({ cls: "bear-field-caption", text: strings.importTo });
     const trail = location.createDiv({ cls: "bear-import-path" });
@@ -95,7 +96,7 @@ export class SiteImportPicker extends BearModal {
       refresh();
     }, root));
 
-    const bar = el.createDiv({ cls: "bear-picker-options" });
+    const bar = header.createDiv({ cls: "bear-picker-options" });
     const all = this.checkbox(bar, strings.selectAll);
     bar.createSpan({ cls: "bear-field-caption", text: strings.datePublished });
     const list = el.createDiv({ cls: "bear-post-list" });
@@ -105,8 +106,7 @@ export class SiteImportPicker extends BearModal {
       const label = parent.createEl("label", { cls: "bear-post-option" });
       const input = label.createEl("input", { type: "checkbox" });
       const text = label.createSpan({ cls: "bear-tree-title" });
-      text.createSpan({ text: item?.post.title ?? this.homeTitle });
-      if (item?.index) text.createEl("small", { cls: "bear-route", text: item.route });
+      text.createSpan({ cls: "bear-tree-name", text: item?.post.title ?? this.homeTitle });
       const preview = text.createEl("small", { cls: "bear-tree-path" });
       rows.set(item, { input, path: preview });
       if (item?.post.published_date) {
@@ -135,6 +135,7 @@ export class SiteImportPicker extends BearModal {
       return entries;
     };
     addRow(list, null);
+    for (const entry of this.tree.entries) addRow(list, entry);
     for (const [name, group] of this.tree.children) addGroup(list, group, name, name);
     const items = [...rows.keys()];
     groups.set(all, items);

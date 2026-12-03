@@ -1,9 +1,13 @@
-import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
+import { App, TFile, getFrontMatterInfo, parseYaml, stringifyYaml } from "obsidian";
 import { BearApi, isObject, uploadLimit } from "./api";
 import { noteName } from "./site";
 import { strings } from "./i18n";
-import { coverPath, imageCache, imageMime, type noteFields, rewriteImages } from "./notes";
+import { coverPath, imageMime, type noteFields, rewriteImages } from "./notes";
 import type { Properties, UploadedImage } from "./notes";
+
+export function documentText(props: Properties, content: string) {
+  return "---\n" + stringifyYaml(props).trimEnd() + "\n---\n" + content;
+}
 
 export function readNote(text: string) {
   const info = getFrontMatterInfo(text);
@@ -21,28 +25,25 @@ export async function preparePublication(
   app: App,
   api: BearApi,
   file: TFile,
-  props: Properties,
+  images: Record<string, UploadedImage> | undefined,
   fields: ReturnType<typeof noteFields>,
+  saveMedia: (media: Record<string, UploadedImage>) => Promise<void>,
 ) {
   const content = fields.content ?? "";
   if (!content.trim()) throw new Error(strings.emptyBody);
   // The publish button always makes the article public immediately.
   if (fields.published_date && Date.parse(fields.published_date) > Date.now())
     delete fields.published_date;
-  await prepareImages(app, api, file, props, fields);
+  await prepareImages(app, api, file, images, fields, saveMedia);
   return { ...fields, publish: true };
 }
 
 export async function prepareImages(
-  app: App, api: BearApi, file: TFile, props: Properties,
+  app: App, api: BearApi, file: TFile, images: Record<string, UploadedImage> | undefined,
   fields: { content?: string; meta_image?: string },
-  saveMedia?: (media: Record<string, UploadedImage>) => Promise<void>,
+  saveMedia: (media: Record<string, UploadedImage>) => Promise<void>,
 ) {
-  const cache = imageCache(
-    (props.bear_media_blog ?? props.bear_blog) === api.subdomain
-      ? props.bear_media
-      : undefined,
-  );
+  const cache = new Map(Object.entries(images ?? {}));
   const upload = async (path: string) => {
     const mime = imageMime(path);
     if (!mime) return;
@@ -59,12 +60,7 @@ export async function prepareImages(
     );
     cache.set(attachment.path, { mtime, size, url: result.url });
     // Keep successful uploads for a retry if a later attachment or post fails.
-    const media = Object.fromEntries(cache);
-    if (saveMedia) await saveMedia(media);
-    else await app.fileManager.processFrontMatter(file, (fm: Properties) => {
-      fm.bear_media_blog = api.subdomain;
-      fm.bear_media = media;
-    });
+    await saveMedia(Object.fromEntries(cache));
     return result.url;
   };
   fields.content = await rewriteImages(fields.content ?? "", upload);

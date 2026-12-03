@@ -3,6 +3,41 @@ import { isObject, postTextFields } from "./api.ts";
 import type { Blog, PostFields } from "./api.ts";
 
 export type Properties = Record<string, unknown>;
+export type PublicationTime = { instant: string; local: string };
+
+export function publicationTime(value: unknown, previous?: PublicationTime): PublicationTime | undefined {
+  if (typeof value !== "string" || !/(Z|[+-]\d\d:\d\d)$/i.test(value)) return;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return;
+  if (previous?.instant === value) return previous;
+  // Obsidian recognizes a local time to the minute as an editable datetime property.
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return { instant: value, local };
+}
+
+const postDefaults = {
+  title: null, slug: null, alias: null, canonical_url: null, published_date: null,
+  is_page: false, meta_description: null, meta_image: null, lang: null,
+  tags: [], discoverable: false, class_name: null,
+};
+export const writingFields = Object.keys(postDefaults) as (keyof typeof postDefaults)[];
+const managedProperties = new Set(["publish", "bear_blog", "bear_uid", "bear_url", "bear_status",
+  "bear_last_modified", "bear_media_blog", "bear_media"]);
+
+export function postProperties(local: Properties, title: string, remote?: PostFields, time = publicationTime(remote?.published_date)): Properties {
+  const source = remote ?? local;
+  const props: Properties = { ...postDefaults, title: title || null, tags: [] };
+  for (const key of writingFields) {
+    const value = source[key];
+    if (value != null && value !== "") props[key] = value;
+  }
+  if (remote && time) props.published_date = time.local;
+  for (const [key, value] of Object.entries(local)) {
+    if (!Object.prototype.hasOwnProperty.call(postDefaults, key) && !managedProperties.has(key)) props[key] = value;
+  }
+  return props;
+}
 
 export type HomeFields = { title: string; favicon: string; content: string };
 export const homeProperties = ["title", "favicon"] as const;
@@ -38,6 +73,7 @@ export function noteFields(
   props: Properties,
   filename: string,
   content: string,
+  time?: PublicationTime,
 ) {
   const title = props.title ?? filename;
   if (typeof title !== "string" || !title.trim() || [...title].length > 200)
@@ -63,7 +99,7 @@ export function noteFields(
     result.tags = tags;
   }
   if (props.published_date)
-    result.published_date = dateWithZone(props.published_date);
+    result.published_date = time && time.local === props.published_date ? time.instant : dateWithZone(props.published_date);
   return result;
 }
 export type UploadedImage = { mtime: number; size: number; url: string };

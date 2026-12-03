@@ -1,9 +1,9 @@
 import { type App, Notice, type TFile } from "obsidian";
 import type { BearApi } from "./api";
 import { strings } from "./i18n";
-import { documentText, importImages } from "./import";
-import { blogHomeFields, noteHomeFields, homeProperties, type HomeFields, imageCache, publicationRevision, type Properties } from "./notes";
-import { prepareImages, readNote, resolveNoteImage } from "./posts";
+import { importImages } from "./import";
+import { blogHomeFields, noteHomeFields, homeProperties, type HomeFields, imageCache, publicationRevision } from "./notes";
+import { documentText, prepareImages, readNote, resolveNoteImage } from "./posts";
 import type { HomeLink } from "./profiles";
 import { reviewVersions } from "./workspace";
 
@@ -62,10 +62,9 @@ export async function syncHome(
     source = "local";
   }
 
-  const media: Properties = { bear_media_blog: api.subdomain, bear_media: home.media };
   if (source === "local" && file) {
     const fields = { ...local };
-    await prepareImages(app, api, file, media, fields, async entries => {
+    await prepareImages(app, api, file, home.media, fields, async entries => {
       home.media = entries;
       await save();
     });
@@ -85,10 +84,10 @@ export async function syncHome(
   }
 
   const folder = file?.parent?.path ?? home.path.slice(0, home.path.lastIndexOf("/"));
-  const downloaded = images ? await importImages(app, api, website, folder, media) : { content: website.content, failed: 0 };
+  const downloaded = images ? await importImages(app, api, website, folder, home.media) : { content: website.content, images: home.media, failed: 0 };
   const imported = { ...website, content: downloaded.content };
   const manuscript = await write(imported);
-  if (media.bear_media) home.media = Object.fromEntries(imageCache(media.bear_media));
+  home.media = downloaded.images;
   home.remoteRevision = remoteRevision;
   home.localRevision = await publicationRevision(imported, resolveImage);
   await save();

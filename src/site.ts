@@ -14,7 +14,6 @@ export type SitePost = {
   post: PostSummary;
   sections: string[];
   index: boolean;
-  route: string;
 };
 export type SiteGroup = {
   children: Map<string, SiteGroup>;
@@ -45,10 +44,9 @@ export function sitePosts(posts: PostSummary[]): SitePost[] {
     const route = parts.join("/");
     const index = !!route && (parents.has(route) || (post.is_page === true && parts.length === 1));
     const sections = (index ? parts : parts.slice(0, -1)).map(noteName);
-    if (!sections.length) sections.push("blog");
     // The blog template is a reserved vault directory.
-    if (sections[0].toLowerCase() === "template") sections[0] += " (site)";
-    return { post, sections, index, route: "/" + (route ? route + "/" : "") };
+    if (sections[0]?.toLowerCase() === "template") sections[0] += " (site)";
+    return { post, sections, index };
   });
 }
 
@@ -77,10 +75,24 @@ export function manuscriptPath(parent: string, title: string, occupied: (path: s
   return folder + "/" + folder.slice(folder.lastIndexOf("/") + 1) + ".md";
 }
 
+export function sectionSlug(root: string, folder: string, title: string) {
+  if (!folder.startsWith(root + "/")) return;
+  const parts = [...folder.slice(root.length + 1).split("/"), title].map(part =>
+    part.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, ""),
+  );
+  if (parts.every(Boolean)) return parts.join("/");
+}
+
+export function manuscriptSection(root: string, folder: string, basename: string, isPage: boolean) {
+  if (!isPage && folder.startsWith(root + "/") && folder.endsWith("/" + basename))
+    return folder.slice(0, folder.lastIndexOf("/"));
+  return folder;
+}
+
 export function siteNotePath(root: string, entry: SitePost, destination: string | undefined,
   occupied: (path: string) => boolean) {
   const section = entry.sections[entry.sections.length - 1];
-  const folder = destination ?? root + "/" + entry.sections.join("/");
+  const folder = destination ?? [root, ...entry.sections].join("/");
   if (!entry.index) return manuscriptPath(folder, entry.post.title, occupied);
   const parent = destination && destination.split("/").pop() !== section ? folder + "/" + section : folder;
   const stem = parent + "/" + noteName(entry.post.title);

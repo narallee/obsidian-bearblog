@@ -1,29 +1,7 @@
-import { App, requestUrl, stringifyYaml, TFile } from "obsidian";
-import { postTextFields } from "./api";
+import { App, requestUrl, TFile } from "obsidian";
 import type { BearApi, Post } from "./api";
-import { imageCache, rewriteImages } from "./notes";
-import type { Properties } from "./notes";
+import { rewriteImages, type UploadedImage } from "./notes";
 import { attachmentPath } from "./posts";
-
-export function remoteProperties(post: Post, local?: Properties): Properties {
-  const props = { ...local };
-  for (const key of [
-    "title",
-    ...postTextFields,
-    "tags",
-    "is_page",
-    "discoverable",
-    "published_date",
-  ] as const) {
-    if (post[key] === undefined) delete props[key];
-    else props[key] = post[key];
-  }
-  return props;
-}
-
-export function documentText(props: Properties, content: string) {
-  return "---\n" + stringifyYaml(props).trimEnd() + "\n---\n" + content;
-}
 
 const extensions = new Map(
   Object.entries({
@@ -46,11 +24,9 @@ export async function importImages(
   api: BearApi,
   post: Pick<Post, "content" | "meta_image">,
   folder: string,
-  props: Properties,
+  images?: Record<string, UploadedImage>,
 ) {
-  const cache = imageCache(
-    props.bear_media_blog === api.subdomain ? props.bear_media : undefined,
-  );
+  const cache = new Map(Object.entries(images ?? {}));
   const known = new Map<string, TFile>();
   for (const [path, item] of cache) {
     const file = app.vault.getFileByPath(path);
@@ -99,10 +75,6 @@ export async function importImages(
   };
   const content = await rewriteImages(post.content, download, remoteUrl);
   const cover = post.meta_image && remoteUrl(post.meta_image);
-  if (cover) props.meta_image = (await download(cover)) ?? cover;
-  if (cache.size) {
-    props.bear_media = Object.fromEntries(cache);
-    props.bear_media_blog = api.subdomain;
-  }
-  return { content, failed };
+  const metaImage = cover ? (await download(cover)) ?? cover : post.meta_image;
+  return { content, metaImage, images: cache.size ? Object.fromEntries(cache) : undefined, failed };
 }

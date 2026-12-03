@@ -22,6 +22,8 @@ const messages = {
   importFinished: (count: number, includesHome: boolean) =>
     countedImport("Imported", count, includesHome) + ".",
   newPost: "New post",
+  showPostProperties: "Show post properties",
+  hidePostProperties: "Hide post properties",
   articleTitle: "Post title",
   create: "Create",
   retryWebsiteCheck: "Check again",
