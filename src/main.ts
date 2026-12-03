@@ -1113,8 +1113,8 @@ class BearSettings extends PluginSettingTab {
     const row = container.createDiv({ cls: "bear-key-row" });
     const status = row.createDiv({ cls: "bear-key-state" });
     status.createSpan({ text: strings.apiKey });
-    status.createEl("strong", { text: hasKey ? strings.keyStored : strings.keyMissing });
-    status.createEl("code", { text: blog.secretName, cls: "bear-key-name" });
+    const entry = status.createDiv({ text: hasKey ? strings.keychainEntry : strings.keyMissing });
+    entry.createSpan({ text: blog.secretName, cls: "bear-key-name" });
     const buttons = row.createDiv({ cls: "bear-form-actions" });
     const test = buttons.createEl("button", { type: "button", text: strings.testConnection });
     test.disabled = !hasKey;

@@ -54,7 +54,7 @@
   color: var(--text-muted);
 }
 .bear-connection label,
-.bear-key-state span,
+.bear-key-state > span,
 .bear-current-folder span {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -78,11 +78,9 @@
   margin-block-start: var(--size-4-3);
 }
 .bear-key-name {
-  justify-self: start;
-  max-width: 100%;
-  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
   overflow-wrap: anywhere;
-  user-select: text;
+  user-select: all;
 }
 .bear-current-folder strong {
   overflow-wrap: anywhere;
