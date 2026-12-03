@@ -978,7 +978,7 @@ class BearSettings extends PluginSettingTab {
     const aliases = [strings.apiUrl, strings.apiKey, strings.folderName, strings.chooseFolder];
     const connection = (blog?: BlogProfile): ConnectionSetting => ({
       name: blog ? blog.subdomain + ".bearblog.dev" : strings.connectBlog,
-      aliases: blog ? [...aliases, strings.testConnection, strings.importPost, strings.template, strings.disconnect] : aliases,
+      aliases: blog ? [...aliases, strings.testConnection, strings.changeKey, strings.importPost, strings.template, strings.disconnect] : aliases,
       render: (setting) => {
         setting.settingEl.addClass("bear-settings-row");
         this.connection(setting.controlEl, blog);
@@ -1017,61 +1017,54 @@ class BearSettings extends PluginSettingTab {
   private connection(containerEl: HTMLElement, blog?: BlogProfile) {
     const { owner } = this;
     containerEl.addClass("bear-settings");
+    if (blog) {
+      this.connectedBlog(containerEl, blog);
+      return;
+    }
     const form = containerEl.createEl("form", { cls: "bear-connection" });
     const fields = form.createDiv({ cls: "bear-credentials" });
-    const domain = blog ? undefined : fields
+    const domain = fields
       .createEl("label", { text: strings.apiUrl })
       .createEl("input", {
         type: "text", placeholder: apiEndpoint("writer"),
         attr: { required: "true", spellcheck: "false" },
       });
-    const key = fields.createEl("label", { text: strings.apiKey }).createEl("input", {
-      type: "password", attr: { autocomplete: "off", required: "true", spellcheck: "false" },
+    const key = this.keyInput(fields, strings.apiKey);
+    const hint = fields.createEl("small", {
+      cls: "bear-key-hint", text: strings.keyStorage,
+      attr: { id: "bear-key-hint-" + crypto.randomUUID() },
     });
-    key.value = blog ? (this.app.secretStorage.getSecret(blog.secretName) ?? "") : "";
-    if (!blog) {
-      const hint = fields.createEl("small", {
-        cls: "bear-key-hint", text: strings.keyStorage,
-        attr: { id: "bear-key-hint-" + crypto.randomUUID() },
-      });
-      key.setAttribute("aria-describedby", hint.id);
-    }
-    const folderRow = blog ? undefined : form.createDiv({ cls: "bear-folder-row" });
-    const folder = folderRow?.createEl("label", { text: strings.folderName }).createEl("input", {
+    key.setAttribute("aria-describedby", hint.id);
+    const folderRow = form.createDiv({ cls: "bear-folder-row" });
+    const folder = folderRow.createEl("label", { text: strings.folderName }).createEl("input", {
       type: "text", placeholder: owner.settings.blogs.length ? "Bear Blog/writer" : "Blog",
     });
-    if (folderRow && folder) {
-      folderRow.createEl("button", { text: strings.chooseFolder, type: "button" }).onclick =
-        () => chooseFolder(this.app, path => { folder.value = path; });
-    }
-    const actions = blog ? fields : form.createDiv({ cls: "bear-form-actions" });
-    if (!blog && owner.settings.blogs.length) {
+    folderRow.createEl("button", { text: strings.chooseFolder, type: "button" }).onclick =
+      () => chooseFolder(this.app, path => { folder.value = path; });
+    const actions = form.createDiv({ cls: "bear-form-actions" });
+    if (owner.settings.blogs.length) {
       actions.createEl("button", { text: strings.cancel, type: "button" }).onclick = () => {
         this.adding = false;
         this.refreshSettings();
       };
     }
     const submit = actions.createEl("button", {
-      text: blog ? strings.testConnection : strings.connectBlog,
-      cls: blog ? "" : "mod-cta", type: "submit",
+      text: strings.connectBlog,
+      cls: "mod-cta", type: "submit",
     });
     form.onsubmit = (e) => {
       e.preventDefault();
       owner.perform(async () => {
         submit.disabled = true;
         try {
-          const name = blog?.subdomain ?? blogDomain(domain?.value ?? "");
+          const name = blogDomain(domain.value);
           if (!name) throw Error(strings.enterSubdomain);
-          const root = blog
-            ? blog.root
-            : folder?.value.trim() ||
-              (owner.settings.blogs.length ? "Bear Blog/" + name : "Blog");
+          const root = folder.value.trim() ||
+            (owner.settings.blogs.length ? "Bear Blog/" + name : "Blog");
           if (!validRoot(root)) throw Error(strings.invalidFolder);
           if (
             owner.settings.blogs.some(
-              (b) =>
-                b !== blog &&
-                (b.subdomain === name || overlappingRoots(b.root, root)),
+              (b) => b.subdomain === name || overlappingRoots(b.root, root),
             )
           )
             throw Error(strings.duplicateBlog);
@@ -1080,13 +1073,13 @@ class BearSettings extends PluginSettingTab {
           const profile: BlogProfile = {
             subdomain: name,
             root,
-            secretName: blog?.secretName ?? `bear-blog-${name}`,
+            secretName: `bear-blog-${name}`,
           };
           const value = key.value.trim();
           const data = await owner.api(profile, value).getBlog();
           if (value !== this.app.secretStorage.getSecret(profile.secretName))
             this.app.secretStorage.setSecret(profile.secretName, value);
-          if (!blog) owner.settings.blogs.push(profile);
+          owner.settings.blogs.push(profile);
           await owner.persist();
           new Notice(strings.connected(data.title ?? name));
           this.adding = false;
@@ -1097,61 +1090,127 @@ class BearSettings extends PluginSettingTab {
         }
       });
     };
-    if (blog) {
-      const row = containerEl.createDiv({ cls: "bear-folder-row" });
-      const location = row.createDiv({ cls: "bear-current-folder" });
-      location.createSpan({ text: strings.folderName });
-      location.createEl("strong", { text: blog.root });
-      const select = row.createEl("button", {
-        text: strings.chooseFolder,
+  }
+
+  private keyInput(container: HTMLElement, label: string) {
+    return container.createEl("label", { text: label }).createEl("input", {
+      type: "password", attr: { autocomplete: "off", required: "true", spellcheck: "false" },
+    });
+  }
+
+  private storedKey(container: HTMLElement, blog: BlogProfile) {
+    container.empty();
+    const hasKey = Boolean(this.app.secretStorage.getSecret(blog.secretName));
+    const row = container.createDiv({ cls: "bear-key-row" });
+    const status = row.createDiv({ cls: "bear-key-state" });
+    status.createSpan({ text: strings.apiKey });
+    status.createEl("strong", { text: hasKey ? strings.keyStored : strings.keyMissing });
+    const buttons = row.createDiv({ cls: "bear-form-actions" });
+    const test = buttons.createEl("button", { type: "button", text: strings.testConnection });
+    test.disabled = !hasKey;
+    test.onclick = () => this.owner.perform(async () => {
+      test.disabled = true;
+      try {
+        const data = await this.owner.api(blog).getBlog();
+        new Notice(strings.connected(data.title ?? blog.subdomain));
+      } finally {
+        test.disabled = false;
+      }
+    });
+    const edit = buttons.createEl("button", {
+      type: "button", text: hasKey ? strings.changeKey : strings.enterKey,
+    });
+    edit.onclick = () => this.editKey(container, blog);
+    return edit;
+  }
+
+  private editKey(container: HTMLElement, blog: BlogProfile) {
+    container.empty();
+    const form = container.createEl("form", { cls: "bear-connection bear-key-row" });
+    const key = this.keyInput(form, strings.newKey);
+    const buttons = form.createDiv({ cls: "bear-form-actions" });
+    buttons.createEl("button", { type: "button", text: strings.cancel }).onclick =
+      () => this.storedKey(container, blog).focus();
+    const submit = buttons.createEl("button", {
+      type: "submit", cls: "mod-cta", text: strings.verifyAndSave,
+    });
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      this.owner.perform(async () => {
+        submit.disabled = true;
+        key.readOnly = true;
+        try {
+          const value = key.value.trim();
+          await this.owner.api(blog, value).getBlog();
+          if (!form.isConnected) return;
+          this.app.secretStorage.setSecret(blog.secretName, value);
+          this.storedKey(container, blog).focus();
+        } finally {
+          submit.disabled = false;
+          key.readOnly = false;
+        }
       });
-      select.onclick = () =>
-        chooseFolder(this.app, (path) =>
-          owner.perform(async () => {
-            if (
-              !validRoot(path) ||
-              owner.settings.blogs.some(
-                (b) => b !== blog && overlappingRoots(b.root, path),
-              )
+    };
+    key.focus();
+  }
+
+  private connectedBlog(containerEl: HTMLElement, blog: BlogProfile) {
+    const { owner } = this;
+    this.storedKey(containerEl.createDiv(), blog);
+    const row = containerEl.createDiv({ cls: "bear-folder-row" });
+    const location = row.createDiv({ cls: "bear-current-folder" });
+    location.createSpan({ text: strings.folderName });
+    location.createEl("strong", { text: blog.root });
+    const select = row.createEl("button", {
+      text: strings.chooseFolder,
+    });
+    select.onclick = () =>
+      chooseFolder(this.app, (path) =>
+        owner.perform(async () => {
+          if (
+            !validRoot(path) ||
+            owner.settings.blogs.some(
+              (b) => b !== blog && overlappingRoots(b.root, path),
             )
-              throw Error(strings.duplicateBlog);
-            blog.root = path;
-            await owner.prepareFolders(blog);
-            await owner.persist();
-            owner.refreshActions();
-            this.refreshSettings();
-          }),
-        );
-      const info = containerEl.createDiv({ cls: "bear-blog-actions" });
-      const importButton = info.createEl("button", {
-        text: strings.importPost,
-      });
-      importButton.onclick = () => owner.perform(async () => owner.openImport(blog));
-      const template = info.createEl("button", { text: strings.template });
-      template.onclick = () =>
-        owner.perform(async () => {
+          )
+            throw Error(strings.duplicateBlog);
+          blog.root = path;
           await owner.prepareFolders(blog);
-          const file = this.app.vault.getFileByPath(owner.templateFor(blog));
-          if (file) await this.app.workspace.getLeaf(false).openFile(file);
-        });
-      const remove = info.createEl("button", {
-        text: strings.disconnect,
-        cls: "mod-warning",
-      });
-      remove.onclick = () =>
-        owner.perform(async () => {
-          const confirmed = await confirmAction(
-            this.app,
-            strings.disconnectTitle(blog.subdomain + ".bearblog.dev"),
-            strings.disconnectEffect,
-            strings.disconnect,
-          );
-          if (!confirmed) return;
-          owner.settings.blogs = owner.settings.blogs.filter((b) => b !== blog);
           await owner.persist();
           owner.refreshActions();
           this.refreshSettings();
-        });
-    }
+        }),
+      );
+    const info = containerEl.createDiv({ cls: "bear-blog-actions" });
+    const importButton = info.createEl("button", {
+      text: strings.importPost,
+    });
+    importButton.onclick = () => owner.perform(async () => owner.openImport(blog));
+    const template = info.createEl("button", { text: strings.template });
+    template.onclick = () =>
+      owner.perform(async () => {
+        await owner.prepareFolders(blog);
+        const file = this.app.vault.getFileByPath(owner.templateFor(blog));
+        if (file) await this.app.workspace.getLeaf(false).openFile(file);
+      });
+    const remove = info.createEl("button", {
+      text: strings.disconnect,
+      cls: "mod-warning",
+    });
+    remove.onclick = () =>
+      owner.perform(async () => {
+        const confirmed = await confirmAction(
+          this.app,
+          strings.disconnectTitle(blog.subdomain + ".bearblog.dev"),
+          strings.disconnectEffect,
+          strings.disconnect,
+        );
+        if (!confirmed) return;
+        owner.settings.blogs = owner.settings.blogs.filter((b) => b !== blog);
+        await owner.persist();
+        owner.refreshActions();
+        this.refreshSettings();
+      });
   }
 }

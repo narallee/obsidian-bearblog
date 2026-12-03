@@ -8,7 +8,7 @@ Bear Blog offers API access for upgraded blogs. Sign in, select the blog you wan
 
 In Obsidian, open **Settings → Bear Blog Publisher** and enter the URL and key. Choose a folder for your posts and click **Connect blog**. The first blog uses `Blog` in your vault by default.
 
-The API key is stored in the Obsidian keychain. The plugin saves its keychain entry name in its settings.
+The API key is stored in the Obsidian keychain. The plugin saves its keychain entry name in its settings. Use **Test connection** to check the saved key. To replace it, choose **Change key**, enter the new API key, then click **Verify and save**.
 
 ## Import existing posts
 
