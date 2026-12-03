@@ -1003,11 +1003,11 @@ class BearSettings extends PluginSettingTab {
           const profile: BlogProfile = {
             subdomain: name,
             root,
-            secretName: blog?.secretName ?? "bear-blog-" + crypto.randomUUID() + "-key",
+            secretName: blog?.secretName ?? `bear-blog-${name}`,
           };
           const value = key.value.trim();
           const data = await owner.api(profile, value).getBlog();
-          if (!blog || value !== this.app.secretStorage.getSecret(profile.secretName))
+          if (value !== this.app.secretStorage.getSecret(profile.secretName))
             this.app.secretStorage.setSecret(profile.secretName, value);
           if (!blog) owner.settings.blogs.push(profile);
           await owner.persist();
