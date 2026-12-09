@@ -1,10 +1,13 @@
 import { isObject } from "./api.ts";
 import { imageCache, type UploadedImage } from "./notes.ts";
 
+export const defaultPostSettings = { discoverable: false, lang: "" };
+
 export type BlogProfile = {
   subdomain: string;
   secretName: string;
   root: string;
+  postDefaults: typeof defaultPostSettings;
 };
 export const domainPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export function invalidNameCharacter(character: string) {
@@ -63,8 +66,12 @@ export function loadConnections(value: unknown): BlogProfile[] {
       blog.subdomain === subdomain || overlappingRoots(blog.root, root),
     ))
       continue;
-    const profile: BlogProfile = { subdomain, root, secretName };
-    blogs.push(profile);
+    const defaults = isObject(row.postDefaults) ? row.postDefaults : {};
+    const postDefaults = {
+      discoverable: typeof defaults.discoverable === "boolean" ? defaults.discoverable : defaultPostSettings.discoverable,
+      lang: typeof defaults.lang === "string" ? defaults.lang : defaultPostSettings.lang,
+    };
+    blogs.push({ subdomain, root, secretName, postDefaults });
   }
   return blogs;
 }

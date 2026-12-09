@@ -238,6 +238,42 @@
   padding-block-start: var(--size-4-3);
   border-top: 1px solid var(--background-modifier-border);
 }
+.modal.bear-blog-settings {
+  width: min(30rem, var(--dialog-max-width, 90vw));
+}
+.bear-blog-settings .modal-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-2-2) var(--size-4-2);
+  padding-inline-end: var(--size-4-6);
+}
+.bear-blog-settings .bear-blog-host {
+  font-weight: var(--font-normal);
+  overflow-wrap: anywhere;
+}
+.bear-blog-settings .modal-content {
+  container-type: inline-size;
+}
+.bear-blog-settings .setting-items .setting-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+}
+.bear-blog-settings .setting-item .setting-item-control {
+  width: auto;
+  justify-self: end;
+}
+.bear-blog-settings .setting-item-control:has(select, input[type="text"]) {
+  width: min(11rem, 46cqi);
+}
+.bear-blog-settings .setting-item-control > :is(select.dropdown, input[type="text"]) {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .bear-confirm .modal-content > p {
   margin-block: var(--size-4-3);
   color: var(--text-muted);

@@ -20,13 +20,31 @@ test("loads addresses and key references from valid, distinct blog connections",
     { ...studio, subdomain: "third", root: "blog/Recipes" },
     { ...studio, subdomain: "", root: "Missing domain" },
   ]);
-  assert.deepEqual(loaded, [writer, studio]);
+  assert.deepEqual(loaded, [writer, studio].map(profile => ({
+    ...profile, postDefaults: { discoverable: false, lang: "" },
+  })));
   assert.equal(apiEndpoint(loaded[0].subdomain), "https://bearblog.dev/writer/api/v1/");
   assert.equal(blogDomain("https://bearblog.dev/writer/api/v1/"), "writer");
   assert.equal(blogDomain("https://another.example/writer/api/v1/"), "");
 });
 
 import { postProperties } from "../src/notes.ts";
+test("new posts use only the discovery and language defaults saved for their blog", () => {
+  const [writer, studio] = loadConnections([
+    { subdomain: "writer", root: "Blog", secretName: "writer-key",
+      postDefaults: { discoverable: true, lang: "pt-BR", tags: ["old"], title: "Old title" } },
+    { subdomain: "studio", root: "Studio", secretName: "studio-key",
+      postDefaults: { discoverable: "true", lang: null } },
+  ]);
+  assert.deepEqual(writer.postDefaults, { discoverable: true, lang: "pt-BR" });
+  assert.deepEqual(studio.postDefaults, { discoverable: false, lang: "" });
+  const draft = postProperties(writer.postDefaults, "A walk");
+  assert.equal(draft.title, "A walk");
+  assert.equal(draft.discoverable, true);
+  assert.equal(draft.lang, "pt-BR");
+  assert.deepEqual(draft.tags, []);
+});
+
 test("drafts, published posts, and imports expose the same ordered writing properties", () => {
   const keys = ["title", "slug", "alias", "canonical_url", "published_date", "is_page",
     "meta_description", "meta_image", "lang", "tags", "discoverable", "class_name"];

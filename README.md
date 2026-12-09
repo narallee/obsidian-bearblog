@@ -26,9 +26,11 @@ The home page lives at the root of the post folder, for example `example/example
 
 Open a Markdown file, or right-click your post folder and choose **New post**. Click **Publish** at the top right to publish the post and its images to Bear Blog.
 
-Click **Template** in settings to import and open the completed *I like Bears* example at `Template/I like Bears.md`. Clicking **Template** again opens the same file. **New post** starts a separate draft with the title you enter. New, published, and imported posts show the same properties in the same order, including empty fields.
+Click **Settings** under your blog. In **New post defaults**, choose whether posts can appear in the discovery feed. Set the language to **Use blog language**, pick a language, or choose **Custom…** to enter a language code. Click **Save** to store both defaults in the plugin configuration for that blog. **New post** uses them for each new draft. Add tags to individual posts in their `tags` property.
 
-Posts and the template hide their properties by default. Choose **⋯ → Show post properties** to see the template’s example values or edit a post’s properties in Live Preview. Set Obsidian’s property display to **Visible** to use its property controls. Source mode always shows the YAML.
+Click **View example** to open the completed *I like Bears* example at `Template/I like Bears.md`. New, published, and imported posts show the same properties in the same order, including empty fields.
+
+Posts and the example hide their properties by default. Choose **⋯ → Show post properties** to see the example values or edit a post’s properties in Live Preview. Set Obsidian’s property display to **Visible** to use its property controls. Source mode always shows the YAML.
 
 `slug` corresponds to `link` in the Bear Blog editor. At the root, leave it blank to let Bear Blog generate the URL. In a section, a blank slug on first publication uses the folder and title, including for posts written by hand. For example, *Winter Light* in `reading/` gets `reading/winter-light`. An explicit slug takes precedence. Moving a published post in Obsidian keeps its website address. **Publish** makes the post public and fills in the final slug and publication time. To update the same posts on another device, sync the plugin settings alongside your posts.
 

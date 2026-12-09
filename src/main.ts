@@ -23,6 +23,7 @@ import {
   apiEndpoint,
   blogDomain,
   blogHostname,
+  defaultPostSettings,
   loadConnections,
   loadHomeLinks,
   containsPath,
@@ -423,15 +424,6 @@ export default class BearPublisher extends Plugin {
     }
     example ??= await vault.create(path, content);
 
-    // Only retire the blank file shipped by the plugin. User-edited templates still supply draft defaults.
-    const blank = vault.getFileByPath(folder + "/Template.md");
-    if (blank) {
-      const source = (await vault.read(blank)).replaceAll("\r\n", "\n").trimEnd();
-      const defaults = postProperties({}, "");
-      if (source === documentText(defaults, "").trimEnd() ||
-          source === documentText({ ...defaults, publish: false }, "").trimEnd())
-        await fileManager.trashFile(blank);
-    }
     await this.app.workspace.getLeaf(false).openFile(example);
   }
   private async newPost(blog: BlogProfile, context?: string) {
@@ -443,11 +435,9 @@ export default class BearPublisher extends Plugin {
     const path = manuscriptPath(parent, title, candidate => !!this.app.vault.getAbstractFileByPath(candidate));
     const folder = path.slice(0, path.lastIndexOf("/"));
     await this.ensureFolder(folder);
-    const template = this.app.vault.getFileByPath(root + "/Template/Template.md");
-    const note = readNote(template ? await this.app.vault.read(template) : "");
-    const props = postProperties({ ...note.props, title }, title);
-    props.slug ??= sectionSlug(root, parent, title) ?? null;
-    const file = await this.app.vault.create(path, documentText(props, note.content));
+    const props = postProperties(blog.postDefaults, title);
+    props.slug = sectionSlug(root, parent, title) ?? null;
+    const file = await this.app.vault.create(path, documentText(props, ""));
     await this.app.workspace.getLeaf(false).openFile(file);
   }
   openImport(blog: BlogProfile, folder?: string) {
@@ -1248,7 +1238,8 @@ class BearSettings extends PluginSettingTab {
     const aliases = [strings.apiUrl, strings.apiKey, strings.folderName, strings.chooseFolder];
     const connection = (blog?: BlogProfile): SettingDefinitionRender => ({
       name: blog ? blogHostname(blog.subdomain) : strings.connectBlog,
-      aliases: blog ? [...aliases, strings.testConnection, strings.changeKey, strings.importPost, strings.template, strings.disconnect] : aliases,
+      aliases: blog ? [...aliases, strings.testConnection, strings.changeKey, strings.importPost,
+        strings.settings, strings.newPostDefaults, strings.discoverable, strings.language, strings.viewExample, strings.disconnect] : aliases,
       render: (setting) => {
         setting.settingEl.addClass("bear-settings-row");
         this.connection(setting.controlEl, blog);
@@ -1346,6 +1337,7 @@ class BearSettings extends PluginSettingTab {
             subdomain: name,
             root,
             secretName: `bear-blog-${name}`,
+            postDefaults: { ...defaultPostSettings },
           };
           const value = key.value.trim();
           await owner.api(profile, value).getBlog();
@@ -1459,12 +1451,24 @@ class BearSettings extends PluginSettingTab {
         }),
       );
     const info = containerEl.createDiv({ cls: "bear-blog-actions" });
-    const importButton = info.createEl("button", {
-      text: strings.importPost,
+    const settings = info.createEl("button", { text: strings.settings });
+    settings.onclick = () => owner.perform(async () => {
+      const { PostDefaultsModal } = await import("./post-defaults");
+      new PostDefaultsModal(this.app, blog, async defaults => {
+        const previous = blog.postDefaults;
+        blog.postDefaults = defaults;
+        try {
+          await owner.persist();
+        } catch (error) {
+          blog.postDefaults = previous;
+          throw error;
+        }
+      }).open();
     });
+    const importButton = info.createEl("button", { text: strings.importPost });
     importButton.onclick = () => owner.perform(async () => owner.openImport(blog));
-    const template = info.createEl("button", { text: strings.template });
-    template.onclick = () => owner.perform(() => owner.importExample(blog));
+    const example = info.createEl("button", { text: strings.viewExample });
+    example.onclick = () => owner.perform(() => owner.importExample(blog));
     const remove = info.createEl("button", {
       text: strings.disconnect,
       cls: "mod-warning",
