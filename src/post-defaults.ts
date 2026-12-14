@@ -33,6 +33,7 @@ export class PostDefaultsModal extends BearModal {
 
   private languageField(group: HTMLElement, current: string) {
     const languageRow = new Setting(group).setName(strings.language);
+    languageRow.controlEl.addClass("bear-language-control");
     const select = new DropdownComponent(languageRow.controlEl).addOption("", strings.blogLanguage);
     select.selectEl.setAttribute("aria-label", strings.language);
     const names = new Intl.DisplayNames([getLanguage().replaceAll("_", "-")], { type: "language" });
@@ -44,6 +45,7 @@ export class PostDefaultsModal extends BearModal {
     const custom = current !== "" && !presets.includes(current);
     select.addOption("custom", strings.customLanguage).setValue(custom ? "custom" : current);
     const codeRow = new Setting(group).setName(strings.languageCode);
+    codeRow.controlEl.addClass("bear-language-control");
     const code = new TextComponent(codeRow.controlEl).setPlaceholder(strings.languageCodeExample).setValue(custom ? current : "");
     code.inputEl.setAttribute("aria-label", strings.languageCode);
     code.inputEl.spellcheck = false;

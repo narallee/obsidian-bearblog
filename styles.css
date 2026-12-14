@@ -267,7 +267,7 @@
   width: auto;
   justify-self: end;
 }
-.bear-blog-settings .setting-item-control:has(select, input[type="text"]) {
+.bear-blog-settings .setting-item .bear-language-control {
   width: min(11rem, 46cqi);
 }
 .bear-blog-settings .setting-item-control > :is(select.dropdown, input[type="text"]) {
