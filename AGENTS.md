@@ -14,6 +14,10 @@ Use **Bear Blog Publisher** for the plugin and **Bear Blog** for the blogging se
 
 ## Releases
 
-When a release is requested, prepare it on `develop`. For a new version, update `manifest.json` and the npm package version together, including the lockfile. Promote the tested commit to `main` and tag that commit with the exact version in `manifest.json`.
+When a release is requested, prepare it on `develop`.
+
+1. Update [CHANGELOG.md](CHANGELOG.md) first. Write exactly one nonempty section for the new version under a heading like `## 0.9.0 — 2026-12-27`. GitHub Actions uses this section as the GitHub Release notes.
+2. Update `manifest.json` and the npm package version together, including the lockfile. Preview the notes with `node scripts/release-notes.mjs <version>` using the exact version in `manifest.json`. Fix any missing, empty, or duplicate entry before tagging.
+3. Run `npm run check`. Include the changelog and version updates in the tested commit, promote it to `main`, and tag it with the exact version in `manifest.json`.
 
 Pushing the tag triggers the [release workflow](.github/workflows/release.yml). GitHub Actions builds the plugin, then attests and publishes `main.js`, `manifest.json`, and `styles.css`. Keep the ZIP for local installation.
