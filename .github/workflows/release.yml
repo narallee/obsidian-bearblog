@@ -19,9 +19,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Check tag and build plugin
+      - name: Check tag and prepare release notes
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
+      - name: Check and build plugin
         run: |
-          node -e 'if (process.env.GITHUB_REF_NAME !== require("./manifest.json").version) process.exit(1)'
           npm ci
           npm run check
       - name: Attest the release files
@@ -36,9 +37,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          notes="$RUNNER_TEMP/release-notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" main.js manifest.json styles.css --clobber
+            gh release edit "$TAG" --notes-file "$notes"
           else
             gh release create "$TAG" main.js manifest.json styles.css \
-              --verify-tag --title "Bear Blog Publisher $TAG" --generate-notes
+              --verify-tag --title "Bear Blog Publisher $TAG" --notes-file "$notes"
           fi
