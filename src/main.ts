@@ -282,7 +282,7 @@ export default class BearPublisher extends Plugin {
       };
       this.registerEvent(workspace.on("file-open", openPost));
       this.registerEvent(workspace.on("active-leaf-change", () => this.refreshActions()));
-      this.registerDomEvent(document, "visibilitychange", () => this.refreshActions());
+      this.registerDomEvent(workspace.rootSplit.doc, "visibilitychange", () => this.refreshActions());
       const refreshAfterEdit = debounce(() => this.refreshActions(), 120, true);
       this.register(() => refreshAfterEdit.cancel());
       this.registerEvent(workspace.on("editor-change", refreshAfterEdit));
